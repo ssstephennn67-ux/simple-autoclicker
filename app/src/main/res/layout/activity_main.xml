@@ -197,12 +197,11 @@
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/sliderInterval"
+                <com.google.android.material.slider.RangeSlider
+                    android:id="@+id/sliderIntervalRange"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:stepSize="100"
-                    android:value="1000"
                     android:valueFrom="100"
                     android:valueTo="10000" />
 
@@ -212,7 +211,7 @@
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnPreset200"
+                        android:id="@+id/btnPresetRange1"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
                         android:layout_height="36dp"
@@ -223,12 +222,12 @@
                         android:maxLines="1"
                         android:minWidth="0dp"
                         android:paddingHorizontal="2dp"
-                        android:text="@string/preset_200ms"
-                        android:textSize="12sp"
+                        android:text="@string/preset_range_fast"
+                        android:textSize="11sp"
                         app:cornerRadius="10dp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnPreset500"
+                        android:id="@+id/btnPresetRange2"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
                         android:layout_height="36dp"
@@ -239,12 +238,12 @@
                         android:maxLines="1"
                         android:minWidth="0dp"
                         android:paddingHorizontal="2dp"
-                        android:text="@string/preset_500ms"
-                        android:textSize="12sp"
+                        android:text="@string/preset_range_short"
+                        android:textSize="11sp"
                         app:cornerRadius="10dp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnPreset1000"
+                        android:id="@+id/btnPresetRange3"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
                         android:layout_height="36dp"
@@ -255,12 +254,12 @@
                         android:maxLines="1"
                         android:minWidth="0dp"
                         android:paddingHorizontal="2dp"
-                        android:text="@string/preset_1000ms"
-                        android:textSize="12sp"
+                        android:text="@string/preset_range_default"
+                        android:textSize="11sp"
                         app:cornerRadius="10dp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnPreset2000"
+                        android:id="@+id/btnPresetRange4"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
                         android:layout_height="36dp"
@@ -271,12 +270,12 @@
                         android:maxLines="1"
                         android:minWidth="0dp"
                         android:paddingHorizontal="2dp"
-                        android:text="@string/preset_2000ms"
-                        android:textSize="12sp"
+                        android:text="@string/preset_range_mid"
+                        android:textSize="11sp"
                         app:cornerRadius="10dp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnPreset3000"
+                        android:id="@+id/btnPresetRange5"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
                         android:layout_height="36dp"
@@ -286,8 +285,8 @@
                         android:maxLines="1"
                         android:minWidth="0dp"
                         android:paddingHorizontal="2dp"
-                        android:text="@string/preset_3000ms"
-                        android:textSize="12sp"
+                        android:text="@string/preset_range_slow"
+                        android:textSize="11sp"
                         app:cornerRadius="10dp" />
                 </LinearLayout>
 

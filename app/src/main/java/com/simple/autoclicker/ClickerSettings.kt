@@ -6,6 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlin.random.Random
 
 enum class ActionType {
     TAP,
@@ -23,7 +24,8 @@ enum class AimStatus {
 
 data class ClickerConfig(
     val actionType: ActionType = ActionType.TAP,
-    val intervalMs: Long = 1000L,
+    val intervalMinMs: Long = 1000L,
+    val intervalMaxMs: Long = 2000L,
     val swipeDurationMs: Long = 260L,
     val swipeDistancePercent: Int = 30,
     val perfectGaugeEnabled: Boolean = true,
@@ -35,7 +37,9 @@ data class ClickerConfig(
 object ClickerSettings {
     const val PREFS_NAME = "simple_autoclicker_prefs"
     private const val KEY_ACTION_TYPE = "action_type"
-    private const val KEY_INTERVAL_MS = "interval_ms"
+    private const val KEY_LEGACY_INTERVAL_MS = "interval_ms"
+    private const val KEY_INTERVAL_MIN_MS = "interval_min_ms"
+    private const val KEY_INTERVAL_MAX_MS = "interval_max_ms"
     private const val KEY_SWIPE_DURATION_MS = "swipe_duration_ms"
     private const val KEY_SWIPE_DISTANCE_PERCENT = "swipe_distance_percent"
     private const val KEY_PERFECT_GAUGE_ENABLED = "perfect_gauge_enabled"
@@ -67,7 +71,20 @@ object ClickerSettings {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawType = prefs.getString(KEY_ACTION_TYPE, ActionType.TAP.name)
         val actionType = ActionType.entries.firstOrNull { it.name == rawType } ?: ActionType.TAP
-        val rawInterval = prefs.getLong(KEY_INTERVAL_MS, 1000L)
+        val hasRangeKeys = prefs.contains(KEY_INTERVAL_MIN_MS) || prefs.contains(KEY_INTERVAL_MAX_MS)
+        val rawIntervalMin: Long
+        val rawIntervalMax: Long
+        if (hasRangeKeys) {
+            rawIntervalMin = prefs.getLong(KEY_INTERVAL_MIN_MS, 1000L)
+            rawIntervalMax = prefs.getLong(KEY_INTERVAL_MAX_MS, 2000L)
+        } else if (prefs.contains(KEY_LEGACY_INTERVAL_MS)) {
+            val legacy = prefs.getLong(KEY_LEGACY_INTERVAL_MS, 1000L)
+            rawIntervalMin = legacy
+            rawIntervalMax = (legacy + 1000L).coerceAtMost(MAX_INTERVAL_MS)
+        } else {
+            rawIntervalMin = 1000L
+            rawIntervalMax = 2000L
+        }
         val rawDuration = prefs.getLong(KEY_SWIPE_DURATION_MS, 260L)
         val rawDistance = prefs.getInt(KEY_SWIPE_DISTANCE_PERCENT, 30)
         val perfectEnabled = prefs.getBoolean(KEY_PERFECT_GAUGE_ENABLED, true)
@@ -77,7 +94,8 @@ object ClickerSettings {
         return normalizeConfig(
             ClickerConfig(
                 actionType = actionType,
-                intervalMs = rawInterval,
+                intervalMinMs = rawIntervalMin,
+                intervalMaxMs = rawIntervalMax,
                 swipeDurationMs = rawDuration,
                 swipeDistancePercent = rawDistance,
                 perfectGaugeEnabled = perfectEnabled,
@@ -93,7 +111,9 @@ object ClickerSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_ACTION_TYPE, normalized.actionType.name)
-            .putLong(KEY_INTERVAL_MS, normalized.intervalMs)
+            .putLong(KEY_INTERVAL_MIN_MS, normalized.intervalMinMs)
+            .putLong(KEY_INTERVAL_MAX_MS, normalized.intervalMaxMs)
+            .putLong(KEY_LEGACY_INTERVAL_MS, normalized.intervalMinMs)
             .putLong(KEY_SWIPE_DURATION_MS, normalized.swipeDurationMs)
             .putInt(KEY_SWIPE_DISTANCE_PERCENT, normalized.swipeDistancePercent)
             .putBoolean(KEY_PERFECT_GAUGE_ENABLED, normalized.perfectGaugeEnabled)
@@ -104,12 +124,20 @@ object ClickerSettings {
     }
 
     fun normalizeConfig(config: ClickerConfig): ClickerConfig {
-        val snappedInterval = snapLong(
-            value = config.intervalMs,
+        val snappedMin = snapLong(
+            value = config.intervalMinMs,
             minVal = MIN_INTERVAL_MS,
             maxVal = MAX_INTERVAL_MS,
             step = INTERVAL_STEP_MS
         )
+        val snappedMax = snapLong(
+            value = config.intervalMaxMs,
+            minVal = MIN_INTERVAL_MS,
+            maxVal = MAX_INTERVAL_MS,
+            step = INTERVAL_STEP_MS
+        )
+        val loInterval = min(snappedMin, snappedMax)
+        val hiInterval = max(snappedMin, snappedMax)
         val snappedDuration = snapLong(
             value = config.swipeDurationMs,
             minVal = MIN_SWIPE_DURATION_MS,
@@ -130,7 +158,8 @@ object ClickerSettings {
         )
         return ClickerConfig(
             actionType = config.actionType,
-            intervalMs = snappedInterval,
+            intervalMinMs = loInterval,
+            intervalMaxMs = hiInterval,
             swipeDurationMs = snappedDuration,
             swipeDistancePercent = snappedDistance,
             perfectGaugeEnabled = config.perfectGaugeEnabled,
@@ -149,13 +178,23 @@ object ClickerSettings {
         }
     }
 
+    fun formatIntervalRangeLabel(minMs: Long, maxMs: Long): String {
+        val lo = min(minMs, maxMs).coerceAtLeast(MIN_INTERVAL_MS)
+        val hi = max(minMs, maxMs).coerceAtLeast(lo)
+        return if (lo == hi) {
+            formatIntervalLabel(lo)
+        } else {
+            "${formatIntervalLabel(lo)}–${formatIntervalLabel(hi)}"
+        }
+    }
+
     fun formatRunningOverlayLabel(
         config: ClickerConfig,
         count: Int,
         aimStatus: AimStatus = AimStatus.NONE,
         autoAimSupported: Boolean = true
     ): String {
-        val interval = formatIntervalLabel(config.intervalMs)
+        val interval = formatIntervalRangeLabel(config.intervalMinMs, config.intervalMaxMs)
         if (config.actionType == ActionType.TAP) {
             return "$interval · $count"
         }
@@ -189,10 +228,10 @@ object ClickerSettings {
         return (targetTotalMs - elapsedSincePullStartMs).coerceAtLeast(10L)
     }
 
-    fun effectiveLoopDelayMs(config: ClickerConfig): Long {
+    fun effectiveLoopBoundsMs(config: ClickerConfig): Pair<Long, Long> {
         val normalized = normalizeConfig(config)
-        return when (normalized.actionType) {
-            ActionType.TAP -> normalized.intervalMs.coerceAtLeast(MIN_INTERVAL_MS)
+        val floor = when (normalized.actionType) {
+            ActionType.TAP -> MIN_INTERVAL_MS
             ActionType.MONSTER_STRIKE_SWIPE -> {
                 val activeGestureMs = if (normalized.perfectGaugeEnabled) {
                     normalized.perfectReleaseMs
@@ -205,8 +244,20 @@ object ClickerSettings {
                 } else {
                     0L
                 }
-                max(normalized.intervalMs, max(baseMin, screenshotMin))
+                max(baseMin, screenshotMin)
             }
+        }
+        val effectiveMin = max(normalized.intervalMinMs, floor)
+        val effectiveMax = max(normalized.intervalMaxMs, effectiveMin)
+        return Pair(effectiveMin, effectiveMax)
+    }
+
+    fun nextLoopDelayMs(config: ClickerConfig, random: Random = Random.Default): Long {
+        val (minMs, maxMs) = effectiveLoopBoundsMs(config)
+        return if (maxMs <= minMs) {
+            minMs
+        } else {
+            random.nextLong(minMs, maxMs + 1L)
         }
     }
 

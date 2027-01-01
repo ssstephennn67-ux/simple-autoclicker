@@ -43,14 +43,15 @@
     <string name="settings_section_title">速度與模式設定</string>
     <string name="mode_tap">單點連點</string>
     <string name="mode_monster_strike_swipe">怪物彈珠</string>
-    <string name="label_interval_value">執行間隔：%1$s（%2$d ms）</string>
-    <string name="preset_200ms">0.2s</string>
-    <string name="preset_500ms">0.5s</string>
-    <string name="preset_1000ms">1s</string>
-    <string name="preset_2000ms">2s</string>
-    <string name="preset_3000ms">3s</string>
+    <string name="label_interval_value">執行間隔：%1$s（固定 %2$d ms）</string>
+    <string name="label_interval_range_value">隨機執行間隔：%1$s（%2$d～%3$d ms）</string>
+    <string name="preset_range_fast">0.2–0.5s</string>
+    <string name="preset_range_short">0.5–1s</string>
+    <string name="preset_range_default">1–2s</string>
+    <string name="preset_range_mid">1.5–3s</string>
+    <string name="preset_range_slow">2–4s</string>
     <string name="switch_auto_aim_teammate">自動撞最近隊友（Android 11+）</string>
-    <string name="auto_aim_teammate_tip">自動截圖辨識底部 4 位我方頭像與場上位置（含同角艦隊光圈判斷），瞄準離目前行動角色最近的隊友反向拉彈弓。執行時懸浮標籤會以綠底（✓瞄準）／橘底（未識別退回亂拉或冷卻）／紅底（無截圖權限或失敗）即時顯示狀態，並可在下方開啟藍圈→綠圈瞄準標記。\n重要：更新 v1.5 後請到無障礙設定將「簡易連點器」關閉再重新開啟一次，讓系統啟用截圖權限。</string>
+    <string name="auto_aim_teammate_tip">自動截圖辨識底部 4 位我方頭像與場上位置（含同角艦隊光圈判斷），瞄準離目前行動角色最近的隊友反向拉彈弓。執行時懸浮標籤會以綠底（✓瞄準）／橘底（未識別退回亂拉或冷卻）／紅底（無截圖權限或失敗）即時顯示狀態，並可在下方開啟藍圈→綠圈瞄準標記。\n重要：更新 v1.7 後若尚未授權截圖，請到無障礙設定將「簡易連點器」關閉再重新開啟一次。</string>
     <string name="switch_aim_debug_overlay">顯示瞄準標記（藍圈＝自己、綠圈＝最近隊友）</string>
     <string name="auto_aim_requires_android_11">您的手機低於 Android 11，無法使用無障礙自動截圖，將使用隨機方向拉動。</string>
     <string name="label_swipe_distance_value">拉動距離（力道）：%1$d%% 螢幕寬度</string>
@@ -62,7 +63,7 @@
     <string name="btn_plus_10">+10ms</string>
     <string name="btn_plus_50">+50ms</string>
     <string name="perfect_gauge_tip">預設 700ms 對應轉蛋角 1.0× 第一圈滿條（依機型延遲約 620～780ms）。若放太早按 +10ms、拉過頭按 -10ms；遊戲執行中也可直接按紅色停止鈕下方的 -10／+10 即時微調！</string>
-    <string name="monster_strike_tip">提示：把橘色方框拉到怪物彈珠畫面中央空位，按「確定」後會自動避開螢幕邊緣返回與狀態列手勢；開啟自動撞隊友時間隔會自動維持至少 1.2 秒以配合系統截圖冷卻。</string>
+    <string name="monster_strike_tip">提示：把橘色方框拉到怪物彈珠畫面中央空位，按「確定」後會自動避開螢幕邊緣返回與狀態列手勢；開啟自動撞隊友時下限會維持至少 1.2 秒（例如設 1–2 秒會在 1.2～2.0 秒之間隨機執行）。</string>
 
     <string name="usage_section_title">使用步驟</string>
     <string name="usage_steps">1. 開啟無障礙服務後（從 v1.3 以前更新至 v1.5 請先關掉重開一次），螢幕會出現懸浮按鈕（藍色＝連點、橘色＝怪物彈珠），可自由拖曳。\n2. 點擊懸浮按鈕會出現方框與浮動控制列，也可在控制列一鍵切換「連點／彈珠瞄準」。\n3. 把方框拉到空位並按綠色「確定」，預設會自動截圖鎖定最近隊友反向拉出，並以 1.0× 聚能對時放手；懸浮標籤顏色與藍綠標記會即時顯示有沒有瞄中。\n4. 執行中可直接按停止鈕下方的 -10／+10 微調放手時間，長按 FAB 可隨時回到本設定頁面。</string>

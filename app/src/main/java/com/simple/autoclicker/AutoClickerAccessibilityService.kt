@@ -43,7 +43,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             val config = currentConfig
             performAction(config, targetX, targetY)
             if (isClicking) {
-                mainHandler.postDelayed(this, ClickerSettings.effectiveLoopDelayMs(config))
+                mainHandler.postDelayed(this, ClickerSettings.nextLoopDelayMs(config))
             }
         }
     }
@@ -187,7 +187,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         currentMode = ClickerMode.RUNNING
         overlayController?.updateActionFeedback(0, null)
         notifyStateChanged()
-        mainHandler.postDelayed(clickRunnable, ClickerSettings.effectiveLoopDelayMs(currentConfig))
+        mainHandler.postDelayed(clickRunnable, ClickerSettings.nextLoopDelayMs(currentConfig))
     }
 
     private fun stopClicking() {
@@ -215,7 +215,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             val path = Path().apply {
                 moveTo(x, y)
             }
-            val tapDurationMs = ClickerSettings.effectiveTapDurationMs(config.intervalMs)
+            val tapDurationMs = ClickerSettings.effectiveTapDurationMs(config.intervalMinMs)
             dispatchSingleGesture(path, tapDurationMs, null)
         }
     }

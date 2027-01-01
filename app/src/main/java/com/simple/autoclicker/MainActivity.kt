@@ -25,6 +25,7 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.RangeSlider
 import com.google.android.material.slider.Slider
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -45,7 +46,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var toggleActionType: MaterialButtonToggleGroup
     private lateinit var tvIntervalValue: TextView
-    private lateinit var sliderInterval: Slider
+    private lateinit var sliderIntervalRange: RangeSlider
     private lateinit var layoutSwipeSettings: LinearLayout
     private lateinit var switchAutoAimTeammate: MaterialSwitch
     private lateinit var tvAutoAimTip: TextView
@@ -113,7 +114,7 @@ class MainActivity : AppCompatActivity() {
 
         toggleActionType = findViewById(R.id.toggleActionType)
         tvIntervalValue = findViewById(R.id.tvIntervalValue)
-        sliderInterval = findViewById(R.id.sliderInterval)
+        sliderIntervalRange = findViewById(R.id.sliderIntervalRange)
         layoutSwipeSettings = findViewById(R.id.layoutSwipeSettings)
         switchAutoAimTeammate = findViewById(R.id.switchAutoAimTeammate)
         tvAutoAimTip = findViewById(R.id.tvAutoAimTip)
@@ -178,24 +179,36 @@ class MainActivity : AppCompatActivity() {
             applyConfigChange(currentConfig.copy(actionType = nextType))
         }
 
-        sliderInterval.addOnChangeListener { _, value, fromUser ->
-            val intervalMs = value.roundToLong()
-            updateIntervalLabel(intervalMs)
-            if (fromUser && !isUpdatingSettingsUi) {
-                applyConfigChange(currentConfig.copy(intervalMs = intervalMs), renderSliders = false)
+        sliderIntervalRange.setLabelFormatter { value ->
+            ClickerSettings.formatIntervalLabel(value.roundToLong())
+        }
+        sliderIntervalRange.addOnChangeListener { slider, _, fromUser ->
+            val vals = slider.values
+            if (vals.size >= 2) {
+                val minMs = vals[0].roundToLong()
+                val maxMs = vals[1].roundToLong()
+                updateIntervalRangeLabel(minMs, maxMs)
+                if (fromUser && !isUpdatingSettingsUi) {
+                    applyConfigChange(
+                        currentConfig.copy(intervalMinMs = minMs, intervalMaxMs = maxMs),
+                        renderSliders = false
+                    )
+                }
             }
         }
 
-        val presets = listOf(
-            R.id.btnPreset200 to 200L,
-            R.id.btnPreset500 to 500L,
-            R.id.btnPreset1000 to 1000L,
-            R.id.btnPreset2000 to 2000L,
-            R.id.btnPreset3000 to 3000L
+        val rangePresets = listOf(
+            R.id.btnPresetRange1 to (200L to 500L),
+            R.id.btnPresetRange2 to (500L to 1000L),
+            R.id.btnPresetRange3 to (1000L to 2000L),
+            R.id.btnPresetRange4 to (1500L to 3000L),
+            R.id.btnPresetRange5 to (2000L to 4000L)
         )
-        for ((buttonId, intervalMs) in presets) {
+        for ((buttonId, range) in rangePresets) {
             findViewById<MaterialButton>(buttonId).setOnClickListener {
-                applyConfigChange(currentConfig.copy(intervalMs = intervalMs))
+                applyConfigChange(
+                    currentConfig.copy(intervalMinMs = range.first, intervalMaxMs = range.second)
+                )
             }
         }
 
@@ -381,8 +394,11 @@ class MainActivity : AppCompatActivity() {
             if (toggleActionType.checkedButtonId != targetBtnId) {
                 toggleActionType.check(targetBtnId)
             }
-            sliderInterval.value = normalized.intervalMs.toFloat()
-            updateIntervalLabel(normalized.intervalMs)
+            sliderIntervalRange.values = listOf(
+                normalized.intervalMinMs.toFloat(),
+                normalized.intervalMaxMs.toFloat()
+            )
+            updateIntervalRangeLabel(normalized.intervalMinMs, normalized.intervalMaxMs)
 
             switchAutoAimTeammate.isChecked = supportsAutoAimScreenshot && normalized.autoAimTeammateEnabled
             switchAimDebugOverlay.isChecked = supportsAutoAimScreenshot && normalized.aimDebugOverlayEnabled
@@ -426,9 +442,15 @@ class MainActivity : AppCompatActivity() {
         layoutRawSwipeDuration.visibility = if (config.perfectGaugeEnabled) View.GONE else View.VISIBLE
     }
 
-    private fun updateIntervalLabel(intervalMs: Long) {
-        val label = ClickerSettings.formatIntervalLabel(intervalMs)
-        tvIntervalValue.text = getString(R.string.label_interval_value, label, intervalMs.toInt())
+    private fun updateIntervalRangeLabel(minMs: Long, maxMs: Long) {
+        val lo = minOf(minMs, maxMs)
+        val hi = maxOf(minMs, maxMs)
+        val label = ClickerSettings.formatIntervalRangeLabel(lo, hi)
+        tvIntervalValue.text = if (lo == hi) {
+            getString(R.string.label_interval_value, label, lo.toInt())
+        } else {
+            getString(R.string.label_interval_range_value, label, lo.toInt(), hi.toInt())
+        }
     }
 
     private fun updateUi() {
@@ -459,7 +481,10 @@ class MainActivity : AppCompatActivity() {
             val mode = AutoClickerAccessibilityService.currentMode
             val count = AutoClickerAccessibilityService.clickCount
             val isSwipe = currentConfig.actionType == ActionType.MONSTER_STRIKE_SWIPE
-            val intervalLabel = ClickerSettings.formatIntervalLabel(currentConfig.intervalMs)
+            val intervalLabel = ClickerSettings.formatIntervalRangeLabel(
+                currentConfig.intervalMinMs,
+                currentConfig.intervalMaxMs
+            )
 
             btnToggleOverlay.visibility = View.VISIBLE
             btnToggleOverlay.setText(if (visible) R.string.btn_hide_fab else R.string.btn_show_fab)
