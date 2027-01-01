@@ -294,6 +294,27 @@
                         android:layout_height="1dp"
                         android:background="#1A000000" />
 
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchAutoAimTeammate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:checked="true"
+                        android:text="@string/switch_auto_aim_teammate"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvAutoAimTip"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text="@string/auto_aim_teammate_tip"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
                     <TextView
                         android:id="@+id/tvSwipeDistanceValue"
                         android:layout_width="match_parent"

@@ -82,7 +82,8 @@ class ClickerSettingsTest {
             intervalMs = 200L,
             swipeDurationMs = 260L,
             perfectGaugeEnabled = false,
-            perfectReleaseMs = 700L
+            perfectReleaseMs = 700L,
+            autoAimTeammateEnabled = false
         )
         assertEquals(460L, ClickerSettings.effectiveLoopDelayMs(fastRawSwipe))
 
@@ -91,16 +92,28 @@ class ClickerSettingsTest {
             intervalMs = 500L,
             swipeDurationMs = 260L,
             perfectGaugeEnabled = true,
-            perfectReleaseMs = 700L
+            perfectReleaseMs = 700L,
+            autoAimTeammateEnabled = false
         )
         assertEquals(900L, ClickerSettings.effectiveLoopDelayMs(fastPerfectSwipe))
+
+        val autoAimFast = ClickerConfig(
+            actionType = ActionType.MONSTER_STRIKE_SWIPE,
+            intervalMs = 300L,
+            swipeDurationMs = 260L,
+            perfectGaugeEnabled = true,
+            perfectReleaseMs = 700L,
+            autoAimTeammateEnabled = true
+        )
+        assertEquals(1200L, ClickerSettings.effectiveLoopDelayMs(autoAimFast))
 
         val slowPerfectSwipe = ClickerConfig(
             actionType = ActionType.MONSTER_STRIKE_SWIPE,
             intervalMs = 1500L,
             swipeDurationMs = 260L,
             perfectGaugeEnabled = true,
-            perfectReleaseMs = 700L
+            perfectReleaseMs = 700L,
+            autoAimTeammateEnabled = true
         )
         assertEquals(1500L, ClickerSettings.effectiveLoopDelayMs(slowPerfectSwipe))
     }

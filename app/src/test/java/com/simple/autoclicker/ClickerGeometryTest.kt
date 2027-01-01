@@ -231,4 +231,52 @@ class ClickerGeometryTest {
             }
         }
     }
+
+    @Test
+    fun generateDirectedSwipe_preservesAngleAndBoundsFromEdgesAndCorners() {
+        val screenW = 1080
+        val screenH = 2400
+        val edgeMargin = 108f
+        val vertMargin = 168f
+        val anchors = listOf(
+            540f to 1200f,
+            108f to 1200f,
+            972f to 1200f,
+            0f to 0f,
+            1080f to 2400f
+        )
+        val anglesDeg = listOf(0.0, 45.0, 90.0, 135.0, 180.0, -45.0, -90.0, -135.0)
+
+        for ((ax, ay) in anchors) {
+            for (deg in anglesDeg) {
+                val targetRad = Math.toRadians(deg).toFloat()
+                val seg = ClickerGeometry.generateDirectedSwipe(
+                    anchorX = ax,
+                    anchorY = ay,
+                    pullAngleRad = targetRad,
+                    screenW = screenW,
+                    screenH = screenH,
+                    distancePercent = 30,
+                    edgeMarginPx = edgeMargin,
+                    verticalMarginPx = vertMargin
+                )
+                assertTrue(seg.startX in edgeMargin..(screenW - edgeMargin))
+                assertTrue(seg.startY in vertMargin..(screenH - vertMargin))
+                assertTrue(seg.endX in edgeMargin..(screenW - edgeMargin))
+                assertTrue(seg.endY in vertMargin..(screenH - vertMargin))
+                val dist = kotlin.math.hypot(
+                    (seg.endX - seg.startX).toDouble(),
+                    (seg.endY - seg.startY).toDouble()
+                )
+                assertTrue("Expected full swipe distance >= 300px, got $dist", dist >= 300.0)
+                var diffDeg = Math.toDegrees((seg.angleRad - targetRad).toDouble())
+                while (diffDeg > 180.0) diffDeg -= 360.0
+                while (diffDeg <= -180.0) diffDeg += 360.0
+                assertTrue(
+                    "Angle bent too much at ($ax,$ay) deg=$deg: diff=$diffDeg",
+                    kotlin.math.abs(diffDeg) <= 1.5
+                )
+            }
+        }
+    }
 }

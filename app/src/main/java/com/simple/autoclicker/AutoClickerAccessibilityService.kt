@@ -7,17 +7,23 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.ContextCompat
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class AutoClickerAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val visionExecutor = Executors.newSingleThreadExecutor()
     private var overlayController: OverlayController? = null
 
     private var isClicking = false
@@ -57,6 +63,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         currentConfig = ClickerSettings.load(this)
         currentMode = ClickerMode.IDLE
         clickCount = 0
+        lastAimHit = false
 
         registerScreenOffReceiver()
 
@@ -98,6 +105,9 @@ class AutoClickerAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         cleanup()
+        if (!visionExecutor.isShutdown) {
+            visionExecutor.shutdownNow()
+        }
         super.onDestroy()
     }
 
@@ -155,6 +165,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         targetX = x
         targetY = y
         clickCount = 0
+        lastAimHit = false
         isClicking = true
         currentMode = ClickerMode.RUNNING
         overlayController?.updateActionFeedback(0, null)
@@ -174,39 +185,158 @@ class AutoClickerAccessibilityService : AccessibilityService() {
 
     private fun performAction(config: ClickerConfig, x: Float, y: Float) {
         if (config.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
-            val density = resources.displayMetrics.density
-            val (screenW, screenH) = overlayController?.getCurrentScreenSize()
-                ?: Pair(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
-            val segment = ClickerGeometry.generateRandomSwipe(
-                anchorX = x,
-                anchorY = y,
-                screenW = screenW,
-                screenH = screenH,
-                distancePercent = config.swipeDistancePercent,
-                edgeMarginPx = 36f * density,
-                verticalMarginPx = 56f * density,
-                startJitterPx = 14f * density
-            )
-            if (config.perfectGaugeEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                dispatchTwoStagePerfectSwipe(segment, config.perfectReleaseMs)
+            if (config.autoAimTeammateEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                performAutoAimSwipe(config, x, y)
             } else {
-                val durationMs = if (config.perfectGaugeEnabled) {
-                    config.perfectReleaseMs
-                } else {
-                    config.swipeDurationMs
-                }
-                val path = Path().apply {
-                    moveTo(segment.startX, segment.startY)
-                    lineTo(segment.endX, segment.endY)
-                }
-                dispatchSingleGesture(path, durationMs, segment.angleRad)
+                lastAimHit = false
+                val segment = buildRandomSegment(config, x, y)
+                dispatchSwipeSegment(config, segment)
             }
         } else {
+            lastAimHit = false
             val path = Path().apply {
                 moveTo(x, y)
             }
             val tapDurationMs = ClickerSettings.effectiveTapDurationMs(config.intervalMs)
             dispatchSingleGesture(path, tapDurationMs, null)
+        }
+    }
+
+    private fun performAutoAimSwipe(config: ClickerConfig, anchorX: Float, anchorY: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (visionExecutor.isShutdown) return
+
+        isGestureInFlight = true
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                visionExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        val aim = analyzeScreenshotResult(result)
+                        mainHandler.post {
+                            if (!isClicking) {
+                                isGestureInFlight = false
+                                return@post
+                            }
+                            val activeConfig = currentConfig
+                            val segment = if (aim != null) {
+                                lastAimHit = true
+                                buildDirectedSegment(activeConfig, anchorX, anchorY, aim.pullAngleRad)
+                            } else {
+                                lastAimHit = false
+                                buildRandomSegment(activeConfig, anchorX, anchorY)
+                            }
+                            dispatchSwipeSegment(activeConfig, segment)
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        mainHandler.post {
+                            if (!isClicking) {
+                                isGestureInFlight = false
+                                return@post
+                            }
+                            lastAimHit = false
+                            val segment = buildRandomSegment(currentConfig, anchorX, anchorY)
+                            dispatchSwipeSegment(currentConfig, segment)
+                        }
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            lastAimHit = false
+            val segment = buildRandomSegment(config, anchorX, anchorY)
+            dispatchSwipeSegment(config, segment)
+        }
+    }
+
+    private fun analyzeScreenshotResult(result: ScreenshotResult): AimResult? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val hwBuffer = result.hardwareBuffer
+        var hwBitmap: Bitmap? = null
+        var swBitmap: Bitmap? = null
+        var scaledBitmap: Bitmap? = null
+        return try {
+            hwBitmap = Bitmap.wrapHardwareBuffer(hwBuffer, result.colorSpace) ?: return null
+            swBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+            val targetW = VISION_WIDTH_PX
+            val targetH = max(1, (swBitmap.height * (targetW.toFloat() / max(1, swBitmap.width))).roundToInt())
+            scaledBitmap = if (swBitmap.width == targetW && swBitmap.height == targetH) {
+                swBitmap
+            } else {
+                Bitmap.createScaledBitmap(swBitmap, targetW, targetH, true)
+            }
+            val pixels = IntArray(targetW * targetH)
+            scaledBitmap.getPixels(pixels, 0, targetW, 0, 0, targetW, targetH)
+            MonsterStrikeVision.analyzeFrame(pixels, targetW, targetH)
+        } catch (_: Exception) {
+            null
+        } finally {
+            if (scaledBitmap != null && scaledBitmap !== swBitmap && !scaledBitmap.isRecycled) {
+                scaledBitmap.recycle()
+            }
+            if (swBitmap != null && !swBitmap.isRecycled) {
+                swBitmap.recycle()
+            }
+            if (hwBitmap != null && !hwBitmap.isRecycled) {
+                hwBitmap.recycle()
+            }
+            hwBuffer.close()
+        }
+    }
+
+    private fun buildRandomSegment(config: ClickerConfig, anchorX: Float, anchorY: Float): SwipeSegment {
+        val density = resources.displayMetrics.density
+        val (screenW, screenH) = overlayController?.getCurrentScreenSize()
+            ?: Pair(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        return ClickerGeometry.generateRandomSwipe(
+            anchorX = anchorX,
+            anchorY = anchorY,
+            screenW = screenW,
+            screenH = screenH,
+            distancePercent = config.swipeDistancePercent,
+            edgeMarginPx = 36f * density,
+            verticalMarginPx = 56f * density,
+            startJitterPx = 14f * density
+        )
+    }
+
+    private fun buildDirectedSegment(
+        config: ClickerConfig,
+        anchorX: Float,
+        anchorY: Float,
+        pullAngleRad: Float
+    ): SwipeSegment {
+        val density = resources.displayMetrics.density
+        val (screenW, screenH) = overlayController?.getCurrentScreenSize()
+            ?: Pair(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        return ClickerGeometry.generateDirectedSwipe(
+            anchorX = anchorX,
+            anchorY = anchorY,
+            pullAngleRad = pullAngleRad,
+            screenW = screenW,
+            screenH = screenH,
+            distancePercent = config.swipeDistancePercent,
+            edgeMarginPx = 36f * density,
+            verticalMarginPx = 56f * density
+        )
+    }
+
+    private fun dispatchSwipeSegment(config: ClickerConfig, segment: SwipeSegment) {
+        if (config.perfectGaugeEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            dispatchTwoStagePerfectSwipe(segment, config.perfectReleaseMs)
+        } else {
+            val durationMs = if (config.perfectGaugeEnabled) {
+                config.perfectReleaseMs
+            } else {
+                config.swipeDurationMs
+            }
+            val path = Path().apply {
+                moveTo(segment.startX, segment.startY)
+                lineTo(segment.endX, segment.endY)
+            }
+            dispatchSingleGesture(path, durationMs, segment.angleRad)
         }
     }
 
@@ -373,6 +503,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         isOverlayVisible = false
         currentMode = ClickerMode.IDLE
         clickCount = 0
+        lastAimHit = false
         if (instance === this) {
             instance = null
         }
@@ -380,6 +511,8 @@ class AutoClickerAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val VISION_WIDTH_PX = 270
+
         @Volatile
         var instance: AutoClickerAccessibilityService? = null
             private set
@@ -398,6 +531,10 @@ class AutoClickerAccessibilityService : AccessibilityService() {
 
         @Volatile
         var isOverlayVisible: Boolean = false
+            private set
+
+        @Volatile
+        var lastAimHit: Boolean = false
             private set
 
         var stateListener: (() -> Unit)? = null

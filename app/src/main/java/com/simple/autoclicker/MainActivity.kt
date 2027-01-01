@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.MotionEvent
@@ -40,6 +41,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvIntervalValue: TextView
     private lateinit var sliderInterval: Slider
     private lateinit var layoutSwipeSettings: LinearLayout
+    private lateinit var switchAutoAimTeammate: MaterialSwitch
+    private lateinit var tvAutoAimTip: TextView
     private lateinit var tvSwipeDistanceValue: TextView
     private lateinit var sliderSwipeDistance: Slider
     private lateinit var switchPerfectGauge: MaterialSwitch
@@ -57,6 +60,7 @@ class MainActivity : AppCompatActivity() {
 
     private var currentConfig = ClickerConfig()
     private var isUpdatingSettingsUi = false
+    private val supportsAutoAimScreenshot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     private var testTapCount = 0
     private var testSwipeCount = 0
@@ -102,6 +106,8 @@ class MainActivity : AppCompatActivity() {
         tvIntervalValue = findViewById(R.id.tvIntervalValue)
         sliderInterval = findViewById(R.id.sliderInterval)
         layoutSwipeSettings = findViewById(R.id.layoutSwipeSettings)
+        switchAutoAimTeammate = findViewById(R.id.switchAutoAimTeammate)
+        tvAutoAimTip = findViewById(R.id.tvAutoAimTip)
         tvSwipeDistanceValue = findViewById(R.id.tvSwipeDistanceValue)
         sliderSwipeDistance = findViewById(R.id.sliderSwipeDistance)
         switchPerfectGauge = findViewById(R.id.switchPerfectGauge)
@@ -177,6 +183,19 @@ class MainActivity : AppCompatActivity() {
             findViewById<MaterialButton>(buttonId).setOnClickListener {
                 applyConfigChange(currentConfig.copy(intervalMs = intervalMs))
             }
+        }
+
+        if (supportsAutoAimScreenshot) {
+            switchAutoAimTeammate.isEnabled = true
+            tvAutoAimTip.setText(R.string.auto_aim_teammate_tip)
+            switchAutoAimTeammate.setOnCheckedChangeListener { _, isChecked ->
+                if (isUpdatingSettingsUi) return@setOnCheckedChangeListener
+                applyConfigChange(currentConfig.copy(autoAimTeammateEnabled = isChecked))
+            }
+        } else {
+            switchAutoAimTeammate.isEnabled = false
+            switchAutoAimTeammate.isChecked = false
+            tvAutoAimTip.setText(R.string.auto_aim_requires_android_11)
         }
 
         sliderSwipeDistance.addOnChangeListener { _, value, fromUser ->
@@ -344,6 +363,8 @@ class MainActivity : AppCompatActivity() {
             sliderInterval.value = normalized.intervalMs.toFloat()
             updateIntervalLabel(normalized.intervalMs)
 
+            switchAutoAimTeammate.isChecked = supportsAutoAimScreenshot && normalized.autoAimTeammateEnabled
+
             sliderSwipeDistance.value = normalized.swipeDistancePercent.toFloat()
             tvSwipeDistanceValue.text = getString(
                 R.string.label_swipe_distance_value,
@@ -440,7 +461,14 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     ClickerMode.RUNNING -> {
-                        tvClickerMode.text = if (isSwipe && currentConfig.perfectGaugeEnabled) {
+                        tvClickerMode.text = if (isSwipe && supportsAutoAimScreenshot && currentConfig.autoAimTeammateEnabled) {
+                            val detail = if (currentConfig.perfectGaugeEnabled) {
+                                "${currentConfig.perfectReleaseMs}ms"
+                            } else {
+                                intervalLabel
+                            }
+                            getString(R.string.status_mode_running_swipe_aim, detail, count)
+                        } else if (isSwipe && currentConfig.perfectGaugeEnabled) {
                             getString(
                                 R.string.status_mode_running_swipe_perfect,
                                 currentConfig.perfectReleaseMs.toInt(),

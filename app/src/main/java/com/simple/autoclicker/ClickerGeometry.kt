@@ -177,4 +177,71 @@ object ClickerGeometry {
             angleRad = atan2(bestEndY - sy, bestEndX - sx)
         )
     }
+
+    fun generateDirectedSwipe(
+        anchorX: Float,
+        anchorY: Float,
+        pullAngleRad: Float,
+        screenW: Int,
+        screenH: Int,
+        distancePercent: Int,
+        edgeMarginPx: Float,
+        verticalMarginPx: Float
+    ): SwipeSegment {
+        val safeW = max(1, screenW).toFloat()
+        val safeH = max(1, screenH).toFloat()
+        val minX = edgeMarginPx.coerceIn(0f, safeW * 0.2f)
+        val maxX = max(minX + 1f, safeW - minX).coerceAtMost(max(1f, safeW - 1f))
+        val minY = verticalMarginPx.coerceIn(0f, safeH * 0.2f)
+        val maxY = max(minY + 1f, safeH - minY).coerceAtMost(max(1f, safeH - 1f))
+
+        val targetLen = min(safeW, safeH) * (distancePercent.coerceIn(15, 50) / 100f)
+        val ux = cos(pullAngleRad.toDouble()).toFloat()
+        val uy = sin(pullAngleRad.toDouble()).toFloat()
+        val dx = ux * targetLen
+        val dy = uy * targetLen
+
+        var sx = anchorX.coerceIn(minX, maxX)
+        var sy = anchorY.coerceIn(minY, maxY)
+        val rawEndX = sx + dx
+        val rawEndY = sy + dy
+
+        // Shift both endpoints together so border avoidance never bends the aim angle
+        val shiftX = when {
+            rawEndX < minX -> minX - rawEndX
+            rawEndX > maxX -> maxX - rawEndX
+            else -> 0f
+        }
+        val shiftY = when {
+            rawEndY < minY -> minY - rawEndY
+            rawEndY > maxY -> maxY - rawEndY
+            else -> 0f
+        }
+        sx = (sx + shiftX).coerceIn(minX, maxX)
+        sy = (sy + shiftY).coerceIn(minY, maxY)
+
+        // Uniform ray scale keeps exact angle if screen bounds are narrower than targetLen
+        var maxT = 1f
+        if (dx > 1e-4f) {
+            maxT = min(maxT, (maxX - sx) / dx)
+        } else if (dx < -1e-4f) {
+            maxT = min(maxT, (minX - sx) / dx)
+        }
+        if (dy > 1e-4f) {
+            maxT = min(maxT, (maxY - sy) / dy)
+        } else if (dy < -1e-4f) {
+            maxT = min(maxT, (minY - sy) / dy)
+        }
+        val t = maxT.coerceIn(0f, 1f)
+        val finalEndX = (sx + dx * t).coerceIn(minX, maxX)
+        val finalEndY = (sy + dy * t).coerceIn(minY, maxY)
+
+        return SwipeSegment(
+            startX = sx,
+            startY = sy,
+            endX = finalEndX,
+            endY = finalEndY,
+            angleRad = atan2(finalEndY - sy, finalEndX - sx)
+        )
+    }
 }

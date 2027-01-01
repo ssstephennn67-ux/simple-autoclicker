@@ -18,7 +18,8 @@ data class ClickerConfig(
     val swipeDurationMs: Long = 260L,
     val swipeDistancePercent: Int = 30,
     val perfectGaugeEnabled: Boolean = true,
-    val perfectReleaseMs: Long = 700L
+    val perfectReleaseMs: Long = 700L,
+    val autoAimTeammateEnabled: Boolean = true
 )
 
 object ClickerSettings {
@@ -29,6 +30,7 @@ object ClickerSettings {
     private const val KEY_SWIPE_DISTANCE_PERCENT = "swipe_distance_percent"
     private const val KEY_PERFECT_GAUGE_ENABLED = "perfect_gauge_enabled"
     private const val KEY_PERFECT_RELEASE_MS = "perfect_release_ms"
+    private const val KEY_AUTO_AIM_TEAMMATE_ENABLED = "auto_aim_teammate_enabled"
 
     const val MIN_INTERVAL_MS = 100L
     const val MAX_INTERVAL_MS = 10000L
@@ -48,6 +50,7 @@ object ClickerSettings {
     const val PERFECT_RELEASE_STEP_MS = 10L
 
     const val SWIPE_COOLDOWN_PADDING_MS = 200L
+    const val MIN_SCREENSHOT_INTERVAL_MS = 1200L
 
     fun load(context: Context): ClickerConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -58,6 +61,7 @@ object ClickerSettings {
         val rawDistance = prefs.getInt(KEY_SWIPE_DISTANCE_PERCENT, 30)
         val perfectEnabled = prefs.getBoolean(KEY_PERFECT_GAUGE_ENABLED, true)
         val rawPerfectRelease = prefs.getLong(KEY_PERFECT_RELEASE_MS, 700L)
+        val autoAimEnabled = prefs.getBoolean(KEY_AUTO_AIM_TEAMMATE_ENABLED, true)
         return normalizeConfig(
             ClickerConfig(
                 actionType = actionType,
@@ -65,7 +69,8 @@ object ClickerSettings {
                 swipeDurationMs = rawDuration,
                 swipeDistancePercent = rawDistance,
                 perfectGaugeEnabled = perfectEnabled,
-                perfectReleaseMs = rawPerfectRelease
+                perfectReleaseMs = rawPerfectRelease,
+                autoAimTeammateEnabled = autoAimEnabled
             )
         )
     }
@@ -80,6 +85,7 @@ object ClickerSettings {
             .putInt(KEY_SWIPE_DISTANCE_PERCENT, normalized.swipeDistancePercent)
             .putBoolean(KEY_PERFECT_GAUGE_ENABLED, normalized.perfectGaugeEnabled)
             .putLong(KEY_PERFECT_RELEASE_MS, normalized.perfectReleaseMs)
+            .putBoolean(KEY_AUTO_AIM_TEAMMATE_ENABLED, normalized.autoAimTeammateEnabled)
             .apply()
     }
 
@@ -114,7 +120,8 @@ object ClickerSettings {
             swipeDurationMs = snappedDuration,
             swipeDistancePercent = snappedDistance,
             perfectGaugeEnabled = config.perfectGaugeEnabled,
-            perfectReleaseMs = snappedPerfectRelease
+            perfectReleaseMs = snappedPerfectRelease,
+            autoAimTeammateEnabled = config.autoAimTeammateEnabled
         )
     }
 
@@ -141,7 +148,13 @@ object ClickerSettings {
                 } else {
                     normalized.swipeDurationMs
                 }
-                max(normalized.intervalMs, activeGestureMs + SWIPE_COOLDOWN_PADDING_MS)
+                val baseMin = activeGestureMs + SWIPE_COOLDOWN_PADDING_MS
+                val screenshotMin = if (normalized.autoAimTeammateEnabled) {
+                    MIN_SCREENSHOT_INTERVAL_MS
+                } else {
+                    0L
+                }
+                max(normalized.intervalMs, max(baseMin, screenshotMin))
             }
         }
     }

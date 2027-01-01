@@ -106,7 +106,7 @@ class OverlayController(
                     "連點目標方框"
                 }
                 modeToggleBtnView?.let { btn ->
-                    btn.text = modeToggleLabel(config.actionType)
+                    btn.text = modeToggleLabel(config)
                     btn.background = createPillBackground(modeAccentColor(config.actionType))
                 }
             }
@@ -333,7 +333,13 @@ class OverlayController(
         boxView.setOnTouchListener(null)
         boxView.setActionType(config.actionType)
         boxView.setLocked(true)
-        boxView.alpha = 0.7f
+        boxView.alpha = if (
+            config.actionType == ActionType.MONSTER_STRIKE_SWIPE && config.autoAimTeammateEnabled
+        ) {
+            0.45f
+        } else {
+            0.7f
+        }
         boxParams.flags = createFlags(touchable = false)
         safeUpdateViewLayout(boxView, boxParams)
 
@@ -528,7 +534,7 @@ class OverlayController(
         }
 
         val modeBtn = createPillButton(
-            text = modeToggleLabel(config.actionType),
+            text = modeToggleLabel(config),
             backgroundColor = modeAccentColor(config.actionType),
             onClick = onToggleMode,
             minWidthDp = 64,
@@ -628,10 +634,11 @@ class OverlayController(
         }
     }
 
-    private fun modeToggleLabel(actionType: ActionType): String {
-        return when (actionType) {
-            ActionType.TAP -> "連點"
-            ActionType.MONSTER_STRIKE_SWIPE -> "彈珠亂拉"
+    private fun modeToggleLabel(config: ClickerConfig): String {
+        return when {
+            config.actionType == ActionType.TAP -> "連點"
+            config.autoAimTeammateEnabled -> "彈珠瞄準"
+            else -> "彈珠亂拉"
         }
     }
 
@@ -643,6 +650,8 @@ class OverlayController(
         val interval = ClickerSettings.formatIntervalLabel(config.intervalMs)
         return when {
             config.actionType == ActionType.TAP -> "$interval · $count"
+            config.autoAimTeammateEnabled && config.perfectGaugeEnabled -> "瞄準 ${config.perfectReleaseMs}ms · $count"
+            config.autoAimTeammateEnabled -> "瞄準 $interval · $count"
             config.perfectGaugeEnabled -> "P ${config.perfectReleaseMs}ms · $count"
             else -> "亂拉 $interval · $count"
         }

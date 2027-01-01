@@ -3,20 +3,21 @@
     <string name="app_name">簡易連點器</string>
     <string name="app_subtitle">懸浮按鈕 • 速度設定 • 連點與怪物彈珠亂拉</string>
 
-    <string name="accessibility_service_summary">用於顯示懸浮按鈕、自動點擊與怪物彈珠隨機滑動</string>
-    <string name="accessibility_service_description">開啟後會顯示一個可拖曳的懸浮按鈕（FAB）。點擊按鈕後可選擇「連點」或「彈珠亂拉」，拖曳目標方框並按「確定」，即會依設定間隔執行點擊或隨機方向滑動；長按懸浮按鈕可開啟 App 設定頁面。</string>
+    <string name="accessibility_service_summary">用於顯示懸浮按鈕、自動點擊、怪物彈珠滑動與自動截圖辨識隊友</string>
+    <string name="accessibility_service_description">開啟後會顯示一個可拖曳的懸浮按鈕（FAB）。點擊按鈕後可選擇「連點」或「彈珠瞄準／亂拉」，拖曳目標方框並按「確定」，即會執行點擊、隨機滑動或透過 Android 11+ 無障礙截圖自動瞄準最近隊友並對時放手；長按懸浮按鈕可開啟 App 設定頁面。</string>
 
     <string name="status_section_title">目前狀態</string>
     <string name="status_service_enabled">無障礙服務：已開啟</string>
     <string name="status_service_disabled">無障礙服務：未開啟</string>
     <string name="status_mode_waiting_service">請先開啟無障礙服務以顯示懸浮按鈕</string>
     <string name="status_mode_idle_tap">待命中 • 連點模式（長按 FAB 開啟設定）</string>
-    <string name="status_mode_idle_swipe">待命中 • 彈珠亂拉模式（長按 FAB 開啟設定）</string>
+    <string name="status_mode_idle_swipe">待命中 • 彈珠模式（長按 FAB 開啟設定）</string>
     <string name="status_mode_positioning_tap">選擇連點位置中（拖曳方框後按確定）</string>
     <string name="status_mode_positioning_swipe">選擇彈珠起拉區域中（拖曳方框後按確定）</string>
     <string name="status_mode_running_tap">連點中（%1$s，已點擊 %2$d 次）</string>
     <string name="status_mode_running_swipe">彈珠亂拉中（%1$s，已拉動 %2$d 次）</string>
     <string name="status_mode_running_swipe_perfect">彈珠 1.0× 聚能對時中（%1$d ms，已拉動 %2$d 次）</string>
+    <string name="status_mode_running_swipe_aim">彈珠自動撞隊友中（%1$s，已拉動 %2$d 次）</string>
     <string name="status_overlay_hidden">懸浮按鈕已隱藏</string>
 
     <string name="btn_open_accessibility">前往開啟無障礙服務</string>
@@ -30,13 +31,16 @@
 
     <string name="settings_section_title">速度與模式設定</string>
     <string name="mode_tap">單點連點</string>
-    <string name="mode_monster_strike_swipe">怪物彈珠亂拉</string>
+    <string name="mode_monster_strike_swipe">怪物彈珠</string>
     <string name="label_interval_value">執行間隔：%1$s（%2$d ms）</string>
     <string name="preset_200ms">0.2s</string>
     <string name="preset_500ms">0.5s</string>
     <string name="preset_1000ms">1s</string>
     <string name="preset_2000ms">2s</string>
     <string name="preset_3000ms">3s</string>
+    <string name="switch_auto_aim_teammate">自動撞最近隊友（Android 11+）</string>
+    <string name="auto_aim_teammate_tip">自動截圖辨識底部 4 位我方頭像與場上位置（含同角艦隊光圈判斷），瞄準離目前行動角色最近的隊友反向拉彈弓；若畫面過場或遮擋辨識不到會自動退回隨機亂拉。\n重要：更新 v1.4 後請到無障礙設定將「簡易連點器」關閉再重新開啟一次，讓系統啟用截圖權限。</string>
+    <string name="auto_aim_requires_android_11">您的手機低於 Android 11，無法使用無障礙自動截圖，將使用隨機方向拉動。</string>
     <string name="label_swipe_distance_value">拉動距離（力道）：%1$d%% 螢幕寬度</string>
     <string name="label_swipe_duration_value">滑動時間：%1$d ms</string>
     <string name="switch_perfect_gauge">轉蛋角 1.0× 聚能對時（Perfect）</string>
@@ -46,10 +50,10 @@
     <string name="btn_plus_10">+10ms</string>
     <string name="btn_plus_50">+50ms</string>
     <string name="perfect_gauge_tip">預設 700ms 對應轉蛋角 1.0× 第一圈滿條（依機型延遲約 620～780ms）。若放太早按 +10ms、拉過頭按 -10ms；遊戲執行中也可直接按紅色停止鈕下方的 -10／+10 即時微調！</string>
-    <string name="monster_strike_tip">提示：把橘色方框拉到怪物彈珠畫面中央空位，按「確定」後會在方框附近隨機 360° 拉動放開，並自動避開螢幕邊緣返回與狀態列手勢。若滑動／對時時間大於間隔，系統會自動保留緩衝避免手勢中斷。</string>
+    <string name="monster_strike_tip">提示：把橘色方框拉到怪物彈珠畫面中央空位，按「確定」後會自動避開螢幕邊緣返回與狀態列手勢；開啟自動撞隊友時間隔會自動維持至少 1.2 秒以配合系統截圖冷卻。</string>
 
     <string name="usage_section_title">使用步驟</string>
-    <string name="usage_steps">1. 開啟無障礙服務後，螢幕會出現懸浮按鈕（藍色＝連點、橘色＝彈珠亂拉），可自由拖曳。\n2. 點擊懸浮按鈕會出現可拖曳方框與浮動控制列，也可在控制列一鍵切換「連點／彈珠亂拉」。\n3. 把方框拉到目標位置並按綠色「確定」，即會依上方設定的速度／間隔執行；點擊紅色停止按鈕或關閉螢幕即可停止。\n4. 彈珠亂拉預設開啟「轉蛋角 1.0× 聚能對時」，執行中可直接按停止鈕下方的 -10／+10 微調放手時間，長按 FAB 可隨時回到本設定頁面。</string>
+    <string name="usage_steps">1. 開啟無障礙服務後（更新 v1.4 請先關掉重開一次），螢幕會出現懸浮按鈕（藍色＝連點、橘色＝怪物彈珠），可自由拖曳。\n2. 點擊懸浮按鈕會出現方框與浮動控制列，也可在控制列一鍵切換「連點／彈珠瞄準」。\n3. 把方框拉到空位並按綠色「確定」，預設會自動截圖鎖定最近隊友反向拉出，並以 1.0× 聚能對時放手。\n4. 執行中可直接按停止鈕下方的 -10／+10 微調放手時間，長按 FAB 可隨時回到本設定頁面。</string>
 
     <string name="test_area_title">點擊／亂拉測試區</string>
     <string name="test_area_hint">把目標方框拉到這裡按「確定」即可直接測試連點或彈珠亂拉</string>
