@@ -10,7 +10,7 @@
 - **內建點擊測試區**：可在 App 內直接測試連點座標與次數。
 
 ## 安裝方式
-1. 前往本專案的 [Releases](../../releases) 頁面下載最新 `simple-autoclicker.apk` 並安裝。
+1. 直接點擊下載最新版 APK（v1.1）：[下載 simple-autoclicker.apk](https://github.com/ssstephennn67-ux/simple-autoclicker/raw/v1.1/dist/simple-autoclicker.apk)（或前往 [Release v1.1](https://github.com/ssstephennn67-ux/simple-autoclicker/releases/tag/v1.1) 頁面）並安裝。
 2. 開啟 App，點選**「前往開啟無障礙服務」**並啟用「簡易連點器」。
    - **Android 13 以上提示**：若系統顯示「受限設定」，請先點 App 內的**「開啟應用程式資訊（允許受限設定）」** → 右上角 `⋮` → **「允許受限設定」**，再返回開啟無障礙服務。
 

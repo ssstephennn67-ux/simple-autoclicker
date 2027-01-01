@@ -5,6 +5,7 @@ local.properties
 *.jks
 *.keystore
 *.apk
+!dist/*.apk
 signing.properties
 .idea/
 *.iml
