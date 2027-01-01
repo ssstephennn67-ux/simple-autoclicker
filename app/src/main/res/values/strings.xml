@@ -32,6 +32,11 @@
     <string name="btn_show_fab">顯示懸浮按鈕</string>
     <string name="btn_hide_fab">隱藏懸浮按鈕</string>
     <string name="btn_stop_clicking">停止執行</string>
+    <string name="btn_terminate_app">完全結束 App（關閉服務並退出）</string>
+    <string name="dialog_terminate_title">完全結束簡易連點器？</string>
+    <string name="dialog_terminate_message">這會立即停止所有點擊與滑動、移除懸浮按鈕、自動關閉本 App 的無障礙服務並完全結束背景程式。\n\n下次使用時只需再次開啟無障礙服務即可。</string>
+    <string name="dialog_terminate_confirm">完全結束</string>
+    <string name="dialog_terminate_cancel">取消</string>
 
     <string name="android13_hint">Android 13 以上若顯示「受限設定」，請先點上方「開啟應用程式資訊」，點右上角「⋮」→「允許受限設定」，再回來開啟無障礙服務。</string>
 

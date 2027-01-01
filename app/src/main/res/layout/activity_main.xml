@@ -113,6 +113,17 @@
                     android:text="@string/btn_open_app_info"
                     app:cornerRadius="12dp" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTerminateApp"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/btn_terminate_app"
+                    android:textColor="@color/stop_red"
+                    app:cornerRadius="12dp"
+                    app:strokeColor="@color/stop_red" />
+
                 <TextView
                     android:id="@+id/tvAndroid13Hint"
                     android:layout_width="match_parent"

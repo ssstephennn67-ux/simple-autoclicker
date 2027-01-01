@@ -6,6 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
@@ -20,12 +23,14 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity() {
 
@@ -33,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvClickerMode: TextView
     private lateinit var btnOpenAccessibility: MaterialButton
     private lateinit var btnOpenAppInfo: MaterialButton
+    private lateinit var btnTerminateApp: MaterialButton
     private lateinit var tvAndroid13Hint: TextView
     private lateinit var btnToggleOverlay: MaterialButton
     private lateinit var btnStopClicking: MaterialButton
@@ -61,6 +67,7 @@ class MainActivity : AppCompatActivity() {
 
     private var currentConfig = ClickerConfig()
     private var isUpdatingSettingsUi = false
+    private var isTerminating = false
     private val supportsAutoAimScreenshot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     private var testTapCount = 0
@@ -99,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         tvClickerMode = findViewById(R.id.tvClickerMode)
         btnOpenAccessibility = findViewById(R.id.btnOpenAccessibility)
         btnOpenAppInfo = findViewById(R.id.btnOpenAppInfo)
+        btnTerminateApp = findViewById(R.id.btnTerminateApp)
         tvAndroid13Hint = findViewById(R.id.tvAndroid13Hint)
         btnToggleOverlay = findViewById(R.id.btnToggleOverlay)
         btnStopClicking = findViewById(R.id.btnStopClicking)
@@ -134,6 +142,10 @@ class MainActivity : AppCompatActivity() {
                 data = Uri.fromParts("package", packageName, null)
             }
             openSettingsIntent(intent)
+        }
+
+        btnTerminateApp.setOnClickListener {
+            confirmTerminateApp()
         }
 
         btnToggleOverlay.setOnClickListener {
@@ -543,5 +555,34 @@ class MainActivity : AppCompatActivity() {
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
         return enabledServices.split(':').any { it.equals(expectedComponent, ignoreCase = true) }
+    }
+
+    private fun confirmTerminateApp() {
+        if (isTerminating) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dialog_terminate_title)
+            .setMessage(R.string.dialog_terminate_message)
+            .setNegativeButton(R.string.dialog_terminate_cancel, null)
+            .setPositiveButton(R.string.dialog_terminate_confirm) { _, _ ->
+                terminateAppCompletely()
+            }
+            .show()
+    }
+
+    private fun terminateAppCompletely() {
+        if (isTerminating) return
+        isTerminating = true
+        btnTerminateApp.isEnabled = false
+        AutoClickerAccessibilityService.stateListener = null
+        AutoClickerAccessibilityService.instance?.terminateServiceCompletely()
+        finishAndRemoveTask()
+        // Allow binder IPC for disableSelf() and finishAndRemoveTask() to flush before exiting PID
+        Handler(Looper.getMainLooper()).postDelayed(
+            {
+                Process.killProcess(Process.myPid())
+                exitProcess(0)
+            },
+            250L
+        )
     }
 }

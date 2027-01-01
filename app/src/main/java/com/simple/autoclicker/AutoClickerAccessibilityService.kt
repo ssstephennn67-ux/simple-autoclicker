@@ -124,6 +124,23 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         overlayController?.resetToIdle()
     }
 
+    fun terminateServiceCompletely() {
+        cleanup()
+        if (!visionExecutor.isShutdown) {
+            visionExecutor.shutdownNow()
+        }
+        try {
+            disableSelf()
+        } catch (_: Exception) {
+            // Ignore if service is already disconnected
+        }
+        try {
+            stopSelf()
+        } catch (_: Exception) {
+            // Ignore if service is already stopped
+        }
+    }
+
     fun updateConfig(newConfig: ClickerConfig) {
         val normalized = ClickerSettings.normalizeConfig(newConfig)
         currentConfig = normalized
