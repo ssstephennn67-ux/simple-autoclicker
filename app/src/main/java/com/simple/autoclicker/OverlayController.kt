@@ -1,0 +1,647 @@
+package com.simple.autoclicker
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.DisplayMetrics
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+class OverlayController(
+    private val context: Context,
+    private val onStartClicking: (x: Float, y: Float) -> Unit,
+    private val onStopClicking: () -> Unit,
+    private val onOpenAppSettings: () -> Unit,
+    private val onOverlayStateChanged: (visible: Boolean, mode: ClickerMode) -> Unit
+) {
+
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val density = context.resources.displayMetrics.density
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
+
+    private val fabSizePx = dp(56)
+    private val targetBoxSizePx = dp(84)
+    private val fabAvoidMarginPx = dp(16)
+
+    private var controlView: View? = null
+    private var controlParams: WindowManager.LayoutParams? = null
+    private var runningCountView: TextView? = null
+
+    private var targetBoxView: TargetBoxView? = null
+    private var targetParams: WindowManager.LayoutParams? = null
+
+    private var isOverlayVisible = false
+    private var currentMode = ClickerMode.IDLE
+
+    private var savedIdleFabX: Int? = null
+    private var savedIdleFabY: Int? = null
+
+    fun showOverlay() {
+        if (isOverlayVisible) return
+        isOverlayVisible = true
+        enterIdleMode()
+    }
+
+    fun hideOverlay() {
+        if (!isOverlayVisible && controlView == null && targetBoxView == null) return
+        if (currentMode == ClickerMode.RUNNING) {
+            onStopClicking()
+        }
+        removeTargetBox()
+        removeControlView()
+        currentMode = ClickerMode.IDLE
+        isOverlayVisible = false
+        onOverlayStateChanged(false, currentMode)
+    }
+
+    fun resetToIdle() {
+        if (!isOverlayVisible) return
+        enterIdleMode()
+    }
+
+    fun updateClickCount(count: Int) {
+        if (currentMode != ClickerMode.RUNNING) return
+        runningCountView?.text = "1s · $count"
+        targetBoxView?.pulseTapFeedback()
+    }
+
+    fun onConfigurationChanged() {
+        if (!isOverlayVisible) return
+        val (screenW, screenH) = getScreenSize()
+        controlView?.let { view ->
+            controlParams?.let { params ->
+                val w = if (view.width > 0) view.width else fabSizePx
+                val h = if (view.height > 0) view.height else fabSizePx
+                val clamped = ClickerGeometry.clampTopLeft(params.x, params.y, w, h, screenW, screenH)
+                params.x = clamped.x
+                params.y = clamped.y
+                safeUpdateViewLayout(view, params)
+                if (currentMode == ClickerMode.IDLE) {
+                    savedIdleFabX = clamped.x
+                    savedIdleFabY = clamped.y
+                }
+            }
+        }
+        targetBoxView?.let { box ->
+            targetParams?.let { params ->
+                val clamped = ClickerGeometry.clampTopLeft(
+                    params.x,
+                    params.y,
+                    targetBoxSizePx,
+                    targetBoxSizePx,
+                    screenW,
+                    screenH
+                )
+                params.x = clamped.x
+                params.y = clamped.y
+                safeUpdateViewLayout(box, params)
+            }
+        }
+    }
+
+    fun destroy() {
+        removeTargetBox()
+        removeControlView()
+        isOverlayVisible = false
+        currentMode = ClickerMode.IDLE
+    }
+
+    private fun enterIdleMode() {
+        removeTargetBox()
+        removeControlView()
+        currentMode = ClickerMode.IDLE
+
+        val (screenW, screenH) = getScreenSize()
+        val initialX = savedIdleFabX ?: (screenW - fabSizePx - dp(20))
+        val initialY = savedIdleFabY ?: ((screenH * 0.45f).roundToInt())
+        val clamped = ClickerGeometry.clampTopLeft(initialX, initialY, fabSizePx, fabSizePx, screenW, screenH)
+        savedIdleFabX = clamped.x
+        savedIdleFabY = clamped.y
+
+        val fabView = createCircularFab(
+            backgroundColor = Color.parseColor("#1E88E5"),
+            iconRes = R.drawable.ic_fab_target,
+            contentDescription = "選擇連點位置"
+        )
+        val params = createOverlayParams(
+            width = fabSizePx,
+            height = fabSizePx,
+            x = clamped.x,
+            y = clamped.y,
+            touchable = true
+        )
+
+        attachDragAndTapListener(
+            view = fabView,
+            params = params,
+            onPositionChanged = { newX, newY ->
+                savedIdleFabX = newX
+                savedIdleFabY = newY
+            },
+            onTap = {
+                enterPositioningMode()
+            },
+            onLongPress = {
+                onOpenAppSettings()
+            }
+        )
+
+        controlView = fabView
+        controlParams = params
+        runningCountView = null
+        safeAddView(fabView, params)
+        onOverlayStateChanged(true, currentMode)
+    }
+
+    private fun enterPositioningMode() {
+        removeControlView()
+        removeTargetBox()
+        currentMode = ClickerMode.POSITIONING
+
+        val (screenW, screenH) = getScreenSize()
+
+        // Window B: draggable square target box centered on screen
+        val boxX = ((screenW - targetBoxSizePx) / 2f).roundToInt()
+        val boxY = ((screenH - targetBoxSizePx) / 2f).roundToInt()
+        val boxClamped = ClickerGeometry.clampTopLeft(boxX, boxY, targetBoxSizePx, targetBoxSizePx, screenW, screenH)
+        val boxView = TargetBoxView(context).apply {
+            setLocked(false)
+            alpha = 1f
+            contentDescription = "連點目標方框"
+        }
+        val boxParams = createOverlayParams(
+            width = targetBoxSizePx,
+            height = targetBoxSizePx,
+            x = boxClamped.x,
+            y = boxClamped.y,
+            touchable = true
+        )
+        attachDragAndTapListener(
+            view = boxView,
+            params = boxParams,
+            onPositionChanged = null,
+            onTap = null
+        )
+        targetBoxView = boxView
+        targetParams = boxParams
+        safeAddView(boxView, boxParams)
+
+        // Window A: draggable floating pill bar with Confirm / Cancel buttons
+        val controlBar = createPositioningBar(
+            onConfirm = { enterRunningMode() },
+            onCancel = { enterIdleMode() }
+        )
+        controlBar.measure(
+            View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(screenH, View.MeasureSpec.AT_MOST)
+        )
+        val barW = controlBar.measuredWidth
+        val barH = controlBar.measuredHeight
+        val barX = ((screenW - barW) / 2f).roundToInt()
+        val barY = (screenH * 0.78f - barH / 2f).roundToInt()
+        val barClamped = ClickerGeometry.clampTopLeft(barX, barY, barW, barH, screenW, screenH)
+
+        val barParams = createOverlayParams(
+            width = WindowManager.LayoutParams.WRAP_CONTENT,
+            height = WindowManager.LayoutParams.WRAP_CONTENT,
+            x = barClamped.x,
+            y = barClamped.y,
+            touchable = true
+        )
+        attachDragAndTapListener(
+            view = controlBar,
+            params = barParams,
+            onPositionChanged = null,
+            onTap = null
+        )
+        controlView = controlBar
+        controlParams = barParams
+        runningCountView = null
+        safeAddView(controlBar, barParams)
+        onOverlayStateChanged(true, currentMode)
+    }
+
+    private fun enterRunningMode() {
+        val boxView = targetBoxView ?: run {
+            enterIdleMode()
+            return
+        }
+        val boxParams = targetParams ?: run {
+            enterIdleMode()
+            return
+        }
+
+        val (screenW, screenH) = getScreenSize()
+        val loc = IntArray(2)
+        boxView.getLocationOnScreen(loc)
+        val boxW = if (boxView.width > 0) boxView.width else targetBoxSizePx
+        val boxH = if (boxView.height > 0) boxView.height else targetBoxSizePx
+        val rawCenterX = if (boxView.width > 0) loc[0] + boxW / 2f else boxParams.x + boxW / 2f
+        val rawCenterY = if (boxView.height > 0) loc[1] + boxH / 2f else boxParams.y + boxH / 2f
+        val tapPoint = ClickerGeometry.clampTapPoint(rawCenterX, rawCenterY, screenW, screenH)
+
+        // Make target box touch pass-through so synthetic clicks hit underlying apps
+        boxView.setOnTouchListener(null)
+        boxView.setLocked(true)
+        boxView.alpha = 0.7f
+        boxParams.flags = createFlags(touchable = false)
+        safeUpdateViewLayout(boxView, boxParams)
+
+        // Replace control bar with red Stop FAB + compact click counter pill
+        removeControlView()
+        currentMode = ClickerMode.RUNNING
+
+        val stopContainer = createRunningStopView()
+        stopContainer.measure(
+            View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(screenH, View.MeasureSpec.AT_MOST)
+        )
+        val stopW = stopContainer.measuredWidth.coerceAtLeast(fabSizePx)
+        val stopH = stopContainer.measuredHeight.coerceAtLeast(fabSizePx)
+
+        val baseFabX = savedIdleFabX ?: (screenW - stopW - dp(20))
+        val baseFabY = savedIdleFabY ?: ((screenH * 0.45f).roundToInt())
+        val safePos = ClickerGeometry.avoidOverlapForFab(
+            fabX = baseFabX,
+            fabY = baseFabY,
+            fabW = stopW,
+            fabH = stopH,
+            tapX = tapPoint.x,
+            tapY = tapPoint.y,
+            screenW = screenW,
+            screenH = screenH,
+            marginPx = fabAvoidMarginPx
+        )
+
+        val stopParams = createOverlayParams(
+            width = WindowManager.LayoutParams.WRAP_CONTENT,
+            height = WindowManager.LayoutParams.WRAP_CONTENT,
+            x = safePos.x,
+            y = safePos.y,
+            touchable = true
+        )
+        attachDragAndTapListener(
+            view = stopContainer,
+            params = stopParams,
+            onPositionChanged = { newX, newY ->
+                savedIdleFabX = newX
+                savedIdleFabY = newY
+            },
+            onTap = {
+                onStopClicking()
+                enterIdleMode()
+            },
+            onLongPress = {
+                onOpenAppSettings()
+            }
+        )
+
+        controlView = stopContainer
+        controlParams = stopParams
+        safeAddView(stopContainer, stopParams)
+
+        onOverlayStateChanged(true, currentMode)
+        onStartClicking(tapPoint.x, tapPoint.y)
+    }
+
+    private fun createCircularFab(
+        backgroundColor: Int,
+        iconRes: Int,
+        contentDescription: String
+    ): FrameLayout {
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(backgroundColor)
+        }
+        val icon = ImageView(context).apply {
+            setImageResource(iconRes)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val iconSize = dp(26)
+            layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
+        }
+        return FrameLayout(context).apply {
+            background = bg
+            elevation = dp(6).toFloat()
+            this.contentDescription = contentDescription
+            isClickable = true
+            isFocusable = false
+            addView(icon)
+        }
+    }
+
+    private fun createRunningStopView(): LinearLayout {
+        val fab = createCircularFab(
+            backgroundColor = Color.parseColor("#E53935"),
+            iconRes = R.drawable.ic_fab_stop,
+            contentDescription = "停止連點"
+        ).apply {
+            isClickable = false
+            layoutParams = LinearLayout.LayoutParams(fabSizePx, fabSizePx).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+
+        val countBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(10).toFloat()
+            setColor(Color.parseColor("#D9212121"))
+        }
+        val countLabel = TextView(context).apply {
+            text = "1s · 0"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            background = countBg
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        runningCountView = countLabel
+
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isClickable = true
+            isFocusable = false
+            addView(fab)
+            addView(countLabel)
+        }
+    }
+
+    private fun createPositioningBar(
+        onConfirm: () -> Unit,
+        onCancel: () -> Unit
+    ): LinearLayout {
+        val containerBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(28).toFloat()
+            setColor(Color.parseColor("#E6FFFFFF"))
+            setStroke(dp(1), Color.parseColor("#33000000"))
+        }
+
+        val confirmBtn = createPillButton(
+            text = "確定",
+            backgroundColor = Color.parseColor("#2E7D32"),
+            onClick = onConfirm
+        )
+        val cancelBtn = createPillButton(
+            text = "取消",
+            backgroundColor = Color.parseColor("#616161"),
+            onClick = onCancel
+        )
+
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = containerBg
+            elevation = dp(8).toFloat()
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            addView(confirmBtn)
+            addView(
+                cancelBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(10)
+                }
+            )
+        }
+    }
+
+    private fun createPillButton(
+        text: String,
+        backgroundColor: Int,
+        onClick: () -> Unit
+    ): TextView {
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(backgroundColor)
+        }
+        return TextView(context).apply {
+            this.text = text
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+            background = bg
+            minWidth = dp(78)
+            minHeight = dp(40)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            isClickable = true
+            isFocusable = false
+            setOnClickListener { onClick() }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachDragAndTapListener(
+        view: View,
+        params: WindowManager.LayoutParams,
+        onPositionChanged: ((x: Int, y: Int) -> Unit)?,
+        onTap: (() -> Unit)?,
+        onLongPress: (() -> Unit)? = null
+    ) {
+        var startX = 0
+        var startY = 0
+        var downRawX = 0f
+        var downRawY = 0f
+        var isDragging = false
+        var isLongPressTriggered = false
+
+        val longPressRunnable = Runnable {
+            if (!isDragging && onLongPress != null) {
+                isLongPressTriggered = true
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onLongPress.invoke()
+            }
+        }
+
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+
+            override fun onViewDetachedFromWindow(v: View) {
+                mainHandler.removeCallbacks(longPressRunnable)
+            }
+        })
+
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = params.x
+                    startY = params.y
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    isDragging = false
+                    isLongPressTriggered = false
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    if (onLongPress != null) {
+                        mainHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (isLongPressTriggered) {
+                        return@setOnTouchListener true
+                    }
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!isDragging && hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
+                        isDragging = true
+                        mainHandler.removeCallbacks(longPressRunnable)
+                    }
+                    if (isDragging) {
+                        val (screenW, screenH) = getScreenSize()
+                        val viewW = if (v.width > 0) v.width else fabSizePx
+                        val viewH = if (v.height > 0) v.height else fabSizePx
+                        val clamped = ClickerGeometry.clampTopLeft(
+                            x = (startX + dx).roundToInt(),
+                            y = (startY + dy).roundToInt(),
+                            viewW = viewW,
+                            viewH = viewH,
+                            screenW = screenW,
+                            screenH = screenH
+                        )
+                        params.x = clamped.x
+                        params.y = clamped.y
+                        safeUpdateViewLayout(v, params)
+                        onPositionChanged?.invoke(clamped.x, clamped.y)
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    if (!isDragging && !isLongPressTriggered) {
+                        v.performClick()
+                        onTap?.invoke()
+                    }
+                    isDragging = false
+                    isLongPressTriggered = false
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    isDragging = false
+                    isLongPressTriggered = false
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun createFlags(touchable: Boolean): Int {
+        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        if (!touchable) {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        return flags
+    }
+
+    private fun createOverlayParams(
+        width: Int,
+        height: Int,
+        x: Int,
+        y: Int,
+        touchable: Boolean
+    ): WindowManager.LayoutParams {
+        return WindowManager.LayoutParams(
+            width,
+            height,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            createFlags(touchable),
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+    }
+
+    private fun getScreenSize(): Pair<Int, Int> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.maximumWindowMetrics.bounds
+            Pair(bounds.width().coerceAtLeast(1), bounds.height().coerceAtLeast(1))
+        } else {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(metrics)
+            Pair(metrics.widthPixels.coerceAtLeast(1), metrics.heightPixels.coerceAtLeast(1))
+        }
+    }
+
+    private fun safeAddView(view: View, params: WindowManager.LayoutParams) {
+        try {
+            windowManager.addView(view, params)
+        } catch (_: Exception) {
+            // Ignore window manager errors during teardown or transient states
+        }
+    }
+
+    private fun safeUpdateViewLayout(view: View, params: WindowManager.LayoutParams) {
+        try {
+            if (view.isAttachedToWindow) {
+                windowManager.updateViewLayout(view, params)
+            }
+        } catch (_: Exception) {
+            // Ignore window manager errors if view detached concurrently
+        }
+    }
+
+    private fun removeControlView() {
+        controlView?.let { safeRemoveView(it) }
+        controlView = null
+        controlParams = null
+        runningCountView = null
+    }
+
+    private fun removeTargetBox() {
+        targetBoxView?.let { safeRemoveView(it) }
+        targetBoxView = null
+        targetParams = null
+    }
+
+    private fun safeRemoveView(view: View) {
+        try {
+            windowManager.removeView(view)
+        } catch (_: Exception) {
+            // Ignore if already removed
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * density).roundToInt()
+}

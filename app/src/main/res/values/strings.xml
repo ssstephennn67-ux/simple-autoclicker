@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">簡易連點器</string>
+    <string name="app_subtitle">懸浮按鈕 • 拖曳選位 • 每秒連點一次</string>
+
+    <string name="accessibility_service_summary">用於顯示懸浮按鈕與每秒執行螢幕點擊</string>
+    <string name="accessibility_service_description">開啟後會顯示一個可拖曳的懸浮按鈕（FAB）。點擊按鈕後會出現目標方框，拖曳到想點擊的位置並按「確定」，即會每秒在該位置點擊一次；長按懸浮按鈕可開啟 App 設定頁面。</string>
+
+    <string name="status_section_title">目前狀態</string>
+    <string name="status_service_enabled">無障礙服務：已開啟</string>
+    <string name="status_service_disabled">無障礙服務：未開啟</string>
+    <string name="status_mode_waiting_service">請先開啟無障礙服務以顯示懸浮按鈕</string>
+    <string name="status_mode_idle">待命中（可點擊懸浮按鈕選擇位置，長按開啟設定）</string>
+    <string name="status_mode_positioning">選擇位置中（拖曳方框後按確定）</string>
+    <string name="status_mode_running">連點中（每秒 1 次，已點擊 %1$d 次）</string>
+    <string name="status_overlay_hidden">懸浮按鈕已隱藏</string>
+
+    <string name="btn_open_accessibility">前往開啟無障礙服務</string>
+    <string name="btn_accessibility_settings">無障礙服務設定</string>
+    <string name="btn_open_app_info">開啟應用程式資訊（允許受限設定）</string>
+    <string name="btn_show_fab">顯示懸浮按鈕</string>
+    <string name="btn_hide_fab">隱藏懸浮按鈕</string>
+    <string name="btn_stop_clicking">停止連點</string>
+
+    <string name="android13_hint">Android 13 以上若顯示「受限設定」，請先點上方「開啟應用程式資訊」，點右上角「⋮」→「允許受限設定」，再回來開啟無障礙服務。</string>
+
+    <string name="usage_section_title">使用步驟</string>
+    <string name="usage_steps">1. 開啟無障礙服務後，螢幕會出現藍色懸浮按鈕（FAB），可自由拖曳。\n2. 點擊懸浮按鈕會出現可拖曳的目標方框，把它拉到想點擊的位置，再按綠色「確定」。\n3. 按下確定後，會以每秒 1 次的頻率自動點擊該位置；點擊紅色停止按鈕或關閉螢幕即可停止。\n4. 長按懸浮按鈕（FAB）可隨時開啟本 App 設定頁面。</string>
+
+    <string name="test_area_title">點擊測試區</string>
+    <string name="test_area_hint">可以把目標方框拉到這裡按「確定」直接測試連點效果</string>
+    <string name="test_area_count">測試點擊次數：%1$d</string>
+    <string name="btn_reset_test_count">重設次數</string>
+
+    <string name="toast_enable_service_first">請先開啟無障礙服務</string>
+    <string name="toast_settings_open_failed">無法開啟設定頁面，請手動前往系統設定</string>
+</resources>

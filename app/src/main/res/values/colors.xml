@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary_blue">#1E88E5</color>
+    <color name="primary_blue_dark">#1565C0</color>
+    <color name="confirm_green">#2E7D32</color>
+    <color name="stop_red">#E53935</color>
+    <color name="cancel_gray">#616161</color>
+    <color name="surface_bg">#F5F7FA</color>
+    <color name="card_bg">#FFFFFF</color>
+    <color name="text_primary">#1F2937</color>
+    <color name="text_secondary">#5F6B7A</color>
+    <color name="test_zone_bg">#E3F2FD</color>
+    <color name="test_zone_stroke">#90CAF9</color>
+    <color name="status_ok_bg">#E8F5E9</color>
+    <color name="status_ok_text">#1B5E20</color>
+    <color name="status_warn_bg">#FFEBEE</color>
+    <color name="status_warn_text">#B71C1C</color>
+    <color name="ic_launcher_background">#1E88E5</color>
+</resources>
