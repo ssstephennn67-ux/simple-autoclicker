@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -41,6 +42,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layoutSwipeSettings: LinearLayout
     private lateinit var tvSwipeDistanceValue: TextView
     private lateinit var sliderSwipeDistance: Slider
+    private lateinit var switchPerfectGauge: MaterialSwitch
+    private lateinit var layoutPerfectTiming: LinearLayout
+    private lateinit var tvPerfectReleaseValue: TextView
+    private lateinit var sliderPerfectRelease: Slider
+    private lateinit var layoutRawSwipeDuration: LinearLayout
     private lateinit var tvSwipeDurationValue: TextView
     private lateinit var sliderSwipeDuration: Slider
 
@@ -56,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private var testSwipeCount = 0
     private var lastSwipeDistancePx = 0
     private var lastSwipeAngleDeg = 0
+    private var lastSwipeDurationMs = 0L
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,6 +104,11 @@ class MainActivity : AppCompatActivity() {
         layoutSwipeSettings = findViewById(R.id.layoutSwipeSettings)
         tvSwipeDistanceValue = findViewById(R.id.tvSwipeDistanceValue)
         sliderSwipeDistance = findViewById(R.id.sliderSwipeDistance)
+        switchPerfectGauge = findViewById(R.id.switchPerfectGauge)
+        layoutPerfectTiming = findViewById(R.id.layoutPerfectTiming)
+        tvPerfectReleaseValue = findViewById(R.id.tvPerfectReleaseValue)
+        sliderPerfectRelease = findViewById(R.id.sliderPerfectRelease)
+        layoutRawSwipeDuration = findViewById(R.id.layoutRawSwipeDuration)
         tvSwipeDurationValue = findViewById(R.id.tvSwipeDurationValue)
         sliderSwipeDuration = findViewById(R.id.sliderSwipeDuration)
 
@@ -175,6 +187,33 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        switchPerfectGauge.setOnCheckedChangeListener { _, isChecked ->
+            if (isUpdatingSettingsUi) return@setOnCheckedChangeListener
+            applyConfigChange(currentConfig.copy(perfectGaugeEnabled = isChecked))
+        }
+
+        sliderPerfectRelease.addOnChangeListener { _, value, fromUser ->
+            val releaseMs = value.roundToLong()
+            tvPerfectReleaseValue.text = getString(R.string.label_perfect_release_value, releaseMs.toInt())
+            if (fromUser && !isUpdatingSettingsUi) {
+                applyConfigChange(currentConfig.copy(perfectReleaseMs = releaseMs), renderSliders = false)
+            }
+        }
+
+        val perfectAdjustButtons = listOf(
+            R.id.btnPerfectMinus50 to -50L,
+            R.id.btnPerfectMinus10 to -10L,
+            R.id.btnPerfectPlus10 to 10L,
+            R.id.btnPerfectPlus50 to 50L
+        )
+        for ((buttonId, deltaMs) in perfectAdjustButtons) {
+            findViewById<MaterialButton>(buttonId).setOnClickListener {
+                applyConfigChange(
+                    currentConfig.copy(perfectReleaseMs = currentConfig.perfectReleaseMs + deltaMs)
+                )
+            }
+        }
+
         sliderSwipeDuration.addOnChangeListener { _, value, fromUser ->
             val durationMs = value.roundToLong()
             tvSwipeDurationValue.text = getString(R.string.label_swipe_duration_value, durationMs.toInt())
@@ -186,6 +225,7 @@ class MainActivity : AppCompatActivity() {
         val swipeThresholdPx = 30f * resources.displayMetrics.density
         var downX = 0f
         var downY = 0f
+        var downTimeMs = 0L
 
         cardTestArea.setOnClickListener {
             testTapCount += 1
@@ -197,6 +237,7 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.x
                     downY = event.y
+                    downTimeMs = event.eventTime
                     v.parent?.requestDisallowInterceptTouchEvent(true)
                     true
                 }
@@ -211,6 +252,7 @@ class MainActivity : AppCompatActivity() {
                         lastSwipeDistancePx = distance.roundToInt()
                         val deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
                         lastSwipeAngleDeg = (((deg + 360.0) % 360.0).roundToInt()) % 360
+                        lastSwipeDurationMs = (event.eventTime - downTimeMs).coerceAtLeast(0L)
                         updateTestCountText()
                     } else {
                         v.performClick()
@@ -232,6 +274,7 @@ class MainActivity : AppCompatActivity() {
             testSwipeCount = 0
             lastSwipeDistancePx = 0
             lastSwipeAngleDeg = 0
+            lastSwipeDurationMs = 0L
             updateTestCountText()
         }
 
@@ -280,11 +323,7 @@ class MainActivity : AppCompatActivity() {
         if (renderSliders) {
             renderSettingsUi()
         } else {
-            layoutSwipeSettings.visibility = if (normalized.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+            updateSwipeSubVisibility(normalized)
             updateUi()
         }
     }
@@ -311,21 +350,32 @@ class MainActivity : AppCompatActivity() {
                 normalized.swipeDistancePercent
             )
 
+            switchPerfectGauge.isChecked = normalized.perfectGaugeEnabled
+
+            sliderPerfectRelease.value = normalized.perfectReleaseMs.toFloat()
+            tvPerfectReleaseValue.text = getString(
+                R.string.label_perfect_release_value,
+                normalized.perfectReleaseMs.toInt()
+            )
+
             sliderSwipeDuration.value = normalized.swipeDurationMs.toFloat()
             tvSwipeDurationValue.text = getString(
                 R.string.label_swipe_duration_value,
                 normalized.swipeDurationMs.toInt()
             )
 
-            layoutSwipeSettings.visibility = if (normalized.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+            updateSwipeSubVisibility(normalized)
         } finally {
             isUpdatingSettingsUi = false
         }
         updateUi()
+    }
+
+    private fun updateSwipeSubVisibility(config: ClickerConfig) {
+        val isSwipe = config.actionType == ActionType.MONSTER_STRIKE_SWIPE
+        layoutSwipeSettings.visibility = if (isSwipe) View.VISIBLE else View.GONE
+        layoutPerfectTiming.visibility = if (config.perfectGaugeEnabled) View.VISIBLE else View.GONE
+        layoutRawSwipeDuration.visibility = if (config.perfectGaugeEnabled) View.GONE else View.VISIBLE
     }
 
     private fun updateIntervalLabel(intervalMs: Long) {
@@ -390,7 +440,13 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     ClickerMode.RUNNING -> {
-                        tvClickerMode.text = if (isSwipe) {
+                        tvClickerMode.text = if (isSwipe && currentConfig.perfectGaugeEnabled) {
+                            getString(
+                                R.string.status_mode_running_swipe_perfect,
+                                currentConfig.perfectReleaseMs.toInt(),
+                                count
+                            )
+                        } else if (isSwipe) {
                             getString(R.string.status_mode_running_swipe, intervalLabel, count)
                         } else {
                             getString(R.string.status_mode_running_tap, intervalLabel, count)
@@ -409,7 +465,12 @@ class MainActivity : AppCompatActivity() {
     private fun updateTestCountText() {
         tvTestCount.text = getString(R.string.test_area_counts, testTapCount, testSwipeCount)
         tvTestSwipeDetail.text = if (testSwipeCount > 0) {
-            getString(R.string.test_area_swipe_detail, lastSwipeDistancePx, lastSwipeAngleDeg)
+            getString(
+                R.string.test_area_swipe_detail,
+                lastSwipeDistancePx,
+                lastSwipeAngleDeg,
+                lastSwipeDurationMs.toInt()
+            )
         } else {
             getString(R.string.test_area_swipe_empty)
         }

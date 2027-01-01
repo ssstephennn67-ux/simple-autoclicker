@@ -12,36 +12,49 @@ class ClickerSettingsTest {
                 actionType = ActionType.TAP,
                 intervalMs = 15L,
                 swipeDurationMs = 50L,
-                swipeDistancePercent = 3
+                swipeDistancePercent = 3,
+                perfectReleaseMs = 120L
             )
         )
         assertEquals(100L, low.intervalMs)
         assertEquals(120L, low.swipeDurationMs)
         assertEquals(15, low.swipeDistancePercent)
+        assertEquals(300L, low.perfectReleaseMs)
 
         val mid = ClickerSettings.normalizeConfig(
             ClickerConfig(
                 actionType = ActionType.MONSTER_STRIKE_SWIPE,
                 intervalMs = 1249L,
                 swipeDurationMs = 271L,
-                swipeDistancePercent = 32
+                swipeDistancePercent = 32,
+                perfectReleaseMs = 716L
             )
         )
         assertEquals(1200L, mid.intervalMs)
         assertEquals(280L, mid.swipeDurationMs)
         assertEquals(30, mid.swipeDistancePercent)
+        assertEquals(720L, mid.perfectReleaseMs)
 
         val high = ClickerSettings.normalizeConfig(
             ClickerConfig(
                 actionType = ActionType.MONSTER_STRIKE_SWIPE,
                 intervalMs = 99999L,
                 swipeDurationMs = 2000L,
-                swipeDistancePercent = 99
+                swipeDistancePercent = 99,
+                perfectReleaseMs = 9999L
             )
         )
         assertEquals(10000L, high.intervalMs)
         assertEquals(600L, high.swipeDurationMs)
         assertEquals(50, high.swipeDistancePercent)
+        assertEquals(1500L, high.perfectReleaseMs)
+    }
+
+    @Test
+    fun computeRemainingHoldMs_compensatesElapsedAndFloorsAt10ms() {
+        assertEquals(630L, ClickerSettings.computeRemainingHoldMs(700L, 70L))
+        assertEquals(10L, ClickerSettings.computeRemainingHoldMs(700L, 700L))
+        assertEquals(10L, ClickerSettings.computeRemainingHoldMs(700L, 850L))
     }
 
     @Test
@@ -54,27 +67,42 @@ class ClickerSettingsTest {
     }
 
     @Test
-    fun effectiveLoopDelayMs_padsSwipeModeToPreventOverlap() {
+    fun effectiveLoopDelayMs_padsPerfectAndRawSwipeModes() {
         val fastTap = ClickerConfig(
             actionType = ActionType.TAP,
             intervalMs = 200L,
-            swipeDurationMs = 260L
+            swipeDurationMs = 260L,
+            perfectGaugeEnabled = true,
+            perfectReleaseMs = 700L
         )
         assertEquals(200L, ClickerSettings.effectiveLoopDelayMs(fastTap))
 
-        val fastSwipe = ClickerConfig(
+        val fastRawSwipe = ClickerConfig(
             actionType = ActionType.MONSTER_STRIKE_SWIPE,
             intervalMs = 200L,
-            swipeDurationMs = 260L
+            swipeDurationMs = 260L,
+            perfectGaugeEnabled = false,
+            perfectReleaseMs = 700L
         )
-        assertEquals(410L, ClickerSettings.effectiveLoopDelayMs(fastSwipe))
+        assertEquals(460L, ClickerSettings.effectiveLoopDelayMs(fastRawSwipe))
 
-        val slowSwipe = ClickerConfig(
+        val fastPerfectSwipe = ClickerConfig(
+            actionType = ActionType.MONSTER_STRIKE_SWIPE,
+            intervalMs = 500L,
+            swipeDurationMs = 260L,
+            perfectGaugeEnabled = true,
+            perfectReleaseMs = 700L
+        )
+        assertEquals(900L, ClickerSettings.effectiveLoopDelayMs(fastPerfectSwipe))
+
+        val slowPerfectSwipe = ClickerConfig(
             actionType = ActionType.MONSTER_STRIKE_SWIPE,
             intervalMs = 1500L,
-            swipeDurationMs = 260L
+            swipeDurationMs = 260L,
+            perfectGaugeEnabled = true,
+            perfectReleaseMs = 700L
         )
-        assertEquals(1500L, ClickerSettings.effectiveLoopDelayMs(slowSwipe))
+        assertEquals(1500L, ClickerSettings.effectiveLoopDelayMs(slowPerfectSwipe))
     }
 
     @Test

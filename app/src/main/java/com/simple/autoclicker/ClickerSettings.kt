@@ -16,7 +16,9 @@ data class ClickerConfig(
     val actionType: ActionType = ActionType.TAP,
     val intervalMs: Long = 1000L,
     val swipeDurationMs: Long = 260L,
-    val swipeDistancePercent: Int = 30
+    val swipeDistancePercent: Int = 30,
+    val perfectGaugeEnabled: Boolean = true,
+    val perfectReleaseMs: Long = 700L
 )
 
 object ClickerSettings {
@@ -25,6 +27,8 @@ object ClickerSettings {
     private const val KEY_INTERVAL_MS = "interval_ms"
     private const val KEY_SWIPE_DURATION_MS = "swipe_duration_ms"
     private const val KEY_SWIPE_DISTANCE_PERCENT = "swipe_distance_percent"
+    private const val KEY_PERFECT_GAUGE_ENABLED = "perfect_gauge_enabled"
+    private const val KEY_PERFECT_RELEASE_MS = "perfect_release_ms"
 
     const val MIN_INTERVAL_MS = 100L
     const val MAX_INTERVAL_MS = 10000L
@@ -38,7 +42,12 @@ object ClickerSettings {
     const val MAX_SWIPE_DISTANCE_PERCENT = 50
     const val SWIPE_DISTANCE_STEP_PERCENT = 5
 
-    const val SWIPE_COOLDOWN_PADDING_MS = 150L
+    const val PULL_STROKE_DURATION_MS = 60L
+    const val MIN_PERFECT_RELEASE_MS = 300L
+    const val MAX_PERFECT_RELEASE_MS = 1500L
+    const val PERFECT_RELEASE_STEP_MS = 10L
+
+    const val SWIPE_COOLDOWN_PADDING_MS = 200L
 
     fun load(context: Context): ClickerConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -47,12 +56,16 @@ object ClickerSettings {
         val rawInterval = prefs.getLong(KEY_INTERVAL_MS, 1000L)
         val rawDuration = prefs.getLong(KEY_SWIPE_DURATION_MS, 260L)
         val rawDistance = prefs.getInt(KEY_SWIPE_DISTANCE_PERCENT, 30)
+        val perfectEnabled = prefs.getBoolean(KEY_PERFECT_GAUGE_ENABLED, true)
+        val rawPerfectRelease = prefs.getLong(KEY_PERFECT_RELEASE_MS, 700L)
         return normalizeConfig(
             ClickerConfig(
                 actionType = actionType,
                 intervalMs = rawInterval,
                 swipeDurationMs = rawDuration,
-                swipeDistancePercent = rawDistance
+                swipeDistancePercent = rawDistance,
+                perfectGaugeEnabled = perfectEnabled,
+                perfectReleaseMs = rawPerfectRelease
             )
         )
     }
@@ -65,6 +78,8 @@ object ClickerSettings {
             .putLong(KEY_INTERVAL_MS, normalized.intervalMs)
             .putLong(KEY_SWIPE_DURATION_MS, normalized.swipeDurationMs)
             .putInt(KEY_SWIPE_DISTANCE_PERCENT, normalized.swipeDistancePercent)
+            .putBoolean(KEY_PERFECT_GAUGE_ENABLED, normalized.perfectGaugeEnabled)
+            .putLong(KEY_PERFECT_RELEASE_MS, normalized.perfectReleaseMs)
             .apply()
     }
 
@@ -87,11 +102,19 @@ object ClickerSettings {
             maxVal = MAX_SWIPE_DISTANCE_PERCENT,
             step = SWIPE_DISTANCE_STEP_PERCENT
         )
+        val snappedPerfectRelease = snapLong(
+            value = config.perfectReleaseMs,
+            minVal = MIN_PERFECT_RELEASE_MS,
+            maxVal = MAX_PERFECT_RELEASE_MS,
+            step = PERFECT_RELEASE_STEP_MS
+        )
         return ClickerConfig(
             actionType = config.actionType,
             intervalMs = snappedInterval,
             swipeDurationMs = snappedDuration,
-            swipeDistancePercent = snappedDistance
+            swipeDistancePercent = snappedDistance,
+            perfectGaugeEnabled = config.perfectGaugeEnabled,
+            perfectReleaseMs = snappedPerfectRelease
         )
     }
 
@@ -104,14 +127,22 @@ object ClickerSettings {
         }
     }
 
+    fun computeRemainingHoldMs(targetTotalMs: Long, elapsedSincePullStartMs: Long): Long {
+        return (targetTotalMs - elapsedSincePullStartMs).coerceAtLeast(10L)
+    }
+
     fun effectiveLoopDelayMs(config: ClickerConfig): Long {
         val normalized = normalizeConfig(config)
         return when (normalized.actionType) {
             ActionType.TAP -> normalized.intervalMs.coerceAtLeast(MIN_INTERVAL_MS)
-            ActionType.MONSTER_STRIKE_SWIPE -> max(
-                normalized.intervalMs,
-                normalized.swipeDurationMs + SWIPE_COOLDOWN_PADDING_MS
-            )
+            ActionType.MONSTER_STRIKE_SWIPE -> {
+                val activeGestureMs = if (normalized.perfectGaugeEnabled) {
+                    normalized.perfectReleaseMs
+                } else {
+                    normalized.swipeDurationMs
+                }
+                max(normalized.intervalMs, activeGestureMs + SWIPE_COOLDOWN_PADDING_MS)
+            }
         }
     }
 

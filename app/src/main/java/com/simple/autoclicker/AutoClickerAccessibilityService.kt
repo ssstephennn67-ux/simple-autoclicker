@@ -8,8 +8,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Path
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.ContextCompat
 
@@ -19,6 +21,8 @@ class AutoClickerAccessibilityService : AccessibilityService() {
     private var overlayController: OverlayController? = null
 
     private var isClicking = false
+    @Volatile
+    private var isGestureInFlight = false
     private var targetX = 0f
     private var targetY = 0f
     private var isScreenOffReceiverRegistered = false
@@ -26,6 +30,10 @@ class AutoClickerAccessibilityService : AccessibilityService() {
     private val clickRunnable = object : Runnable {
         override fun run() {
             if (!isClicking) return
+            if (isGestureInFlight) {
+                mainHandler.postDelayed(this, 100L)
+                return
+            }
             val config = currentConfig
             performAction(config, targetX, targetY)
             if (isClicking) {
@@ -56,6 +64,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             context = this,
             getConfig = { currentConfig },
             onToggleActionType = { toggleActionType() },
+            onAdjustPerfectMs = { delta -> adjustPerfectReleaseMs(delta) },
             onStartClicking = { x, y -> startClicking(x, y) },
             onStopClicking = { stopClicking() },
             onOpenAppSettings = { openAppSettings() },
@@ -113,6 +122,10 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         notifyStateChanged()
     }
 
+    fun adjustPerfectReleaseMs(deltaMs: Long) {
+        updateConfig(currentConfig.copy(perfectReleaseMs = currentConfig.perfectReleaseMs + deltaMs))
+    }
+
     private fun toggleActionType() {
         val nextType = if (currentConfig.actionType == ActionType.TAP) {
             ActionType.MONSTER_STRIKE_SWIPE
@@ -160,9 +173,6 @@ class AutoClickerAccessibilityService : AccessibilityService() {
     }
 
     private fun performAction(config: ClickerConfig, x: Float, y: Float) {
-        val gesture: GestureDescription
-        val swipeAngleRad: Float?
-
         if (config.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
             val density = resources.displayMetrics.density
             val (screenW, screenH) = overlayController?.getCurrentScreenSize()
@@ -177,41 +187,159 @@ class AutoClickerAccessibilityService : AccessibilityService() {
                 verticalMarginPx = 56f * density,
                 startJitterPx = 14f * density
             )
-            val path = Path().apply {
-                moveTo(segment.startX, segment.startY)
-                lineTo(segment.endX, segment.endY)
+            if (config.perfectGaugeEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                dispatchTwoStagePerfectSwipe(segment, config.perfectReleaseMs)
+            } else {
+                val durationMs = if (config.perfectGaugeEnabled) {
+                    config.perfectReleaseMs
+                } else {
+                    config.swipeDurationMs
+                }
+                val path = Path().apply {
+                    moveTo(segment.startX, segment.startY)
+                    lineTo(segment.endX, segment.endY)
+                }
+                dispatchSingleGesture(path, durationMs, segment.angleRad)
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0L, config.swipeDurationMs)
-            gesture = GestureDescription.Builder()
-                .addStroke(stroke)
-                .build()
-            swipeAngleRad = segment.angleRad
         } else {
             val path = Path().apply {
                 moveTo(x, y)
             }
             val tapDurationMs = ClickerSettings.effectiveTapDurationMs(config.intervalMs)
-            val stroke = GestureDescription.StrokeDescription(path, 0L, tapDurationMs)
-            gesture = GestureDescription.Builder()
-                .addStroke(stroke)
-                .build()
-            swipeAngleRad = null
+            dispatchSingleGesture(path, tapDurationMs, null)
         }
+    }
 
-        dispatchGesture(
+    private fun dispatchTwoStagePerfectSwipe(segment: SwipeSegment, targetTotalMs: Long) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val pullStartTimeMs = SystemClock.uptimeMillis()
+        val pullPath = Path().apply {
+            moveTo(segment.startX, segment.startY)
+            lineTo(segment.endX, segment.endY)
+        }
+        val pullStroke = GestureDescription.StrokeDescription(
+            pullPath,
+            0L,
+            ClickerSettings.PULL_STROKE_DURATION_MS,
+            true
+        )
+        val pullGesture = GestureDescription.Builder()
+            .addStroke(pullStroke)
+            .build()
+
+        isGestureInFlight = true
+        val dispatchedPull = dispatchGesture(
+            pullGesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    super.onCompleted(gestureDescription)
+                    val holdPath = Path().apply {
+                        moveTo(segment.endX, segment.endY)
+                    }
+                    if (!isClicking) {
+                        // Always terminate a continued stroke so the virtual finger is released
+                        val releaseStroke = pullStroke.continueStroke(holdPath, 0L, 10L, false)
+                        val releaseGesture = GestureDescription.Builder()
+                            .addStroke(releaseStroke)
+                            .build()
+                        val released = dispatchGesture(
+                            releaseGesture,
+                            object : GestureResultCallback() {
+                                override fun onCompleted(gestureDescription: GestureDescription?) {
+                                    super.onCompleted(gestureDescription)
+                                    isGestureInFlight = false
+                                }
+
+                                override fun onCancelled(gestureDescription: GestureDescription?) {
+                                    super.onCancelled(gestureDescription)
+                                    isGestureInFlight = false
+                                }
+                            },
+                            mainHandler
+                        )
+                        if (!released) {
+                            isGestureInFlight = false
+                        }
+                        return
+                    }
+
+                    val elapsed = SystemClock.uptimeMillis() - pullStartTimeMs
+                    val remainingHoldMs = ClickerSettings.computeRemainingHoldMs(
+                        targetTotalMs = targetTotalMs,
+                        elapsedSincePullStartMs = elapsed
+                    )
+                    val holdStroke = pullStroke.continueStroke(holdPath, 0L, remainingHoldMs, false)
+                    val holdGesture = GestureDescription.Builder()
+                        .addStroke(holdStroke)
+                        .build()
+
+                    val dispatchedHold = dispatchGesture(
+                        holdGesture,
+                        object : GestureResultCallback() {
+                            override fun onCompleted(gestureDescription: GestureDescription?) {
+                                super.onCompleted(gestureDescription)
+                                isGestureInFlight = false
+                                if (isClicking) {
+                                    clickCount += 1
+                                    overlayController?.updateActionFeedback(clickCount, segment.angleRad)
+                                    notifyStateChanged()
+                                }
+                            }
+
+                            override fun onCancelled(gestureDescription: GestureDescription?) {
+                                super.onCancelled(gestureDescription)
+                                isGestureInFlight = false
+                            }
+                        },
+                        mainHandler
+                    )
+                    if (!dispatchedHold) {
+                        isGestureInFlight = false
+                    }
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    super.onCancelled(gestureDescription)
+                    isGestureInFlight = false
+                }
+            },
+            mainHandler
+        )
+        if (!dispatchedPull) {
+            isGestureInFlight = false
+        }
+    }
+
+    private fun dispatchSingleGesture(path: Path, durationMs: Long, swipeAngleRad: Float?) {
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+        val gesture = GestureDescription.Builder()
+            .addStroke(stroke)
+            .build()
+
+        isGestureInFlight = true
+        val dispatched = dispatchGesture(
             gesture,
             object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
                     super.onCompleted(gestureDescription)
+                    isGestureInFlight = false
                     if (isClicking) {
                         clickCount += 1
                         overlayController?.updateActionFeedback(clickCount, swipeAngleRad)
                         notifyStateChanged()
                     }
                 }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    super.onCancelled(gestureDescription)
+                    isGestureInFlight = false
+                }
             },
             mainHandler
         )
+        if (!dispatched) {
+            isGestureInFlight = false
+        }
     }
 
     private fun registerScreenOffReceiver() {
@@ -238,6 +366,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
 
     private fun cleanup() {
         stopClicking()
+        isGestureInFlight = false
         unregisterScreenOffReceiver()
         overlayController?.destroy()
         overlayController = null

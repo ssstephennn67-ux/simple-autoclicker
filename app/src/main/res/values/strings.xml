@@ -16,6 +16,7 @@
     <string name="status_mode_positioning_swipe">選擇彈珠起拉區域中（拖曳方框後按確定）</string>
     <string name="status_mode_running_tap">連點中（%1$s，已點擊 %2$d 次）</string>
     <string name="status_mode_running_swipe">彈珠亂拉中（%1$s，已拉動 %2$d 次）</string>
+    <string name="status_mode_running_swipe_perfect">彈珠 1.0× 聚能對時中（%1$d ms，已拉動 %2$d 次）</string>
     <string name="status_overlay_hidden">懸浮按鈕已隱藏</string>
 
     <string name="btn_open_accessibility">前往開啟無障礙服務</string>
@@ -38,16 +39,23 @@
     <string name="preset_3000ms">3s</string>
     <string name="label_swipe_distance_value">拉動距離（力道）：%1$d%% 螢幕寬度</string>
     <string name="label_swipe_duration_value">滑動時間：%1$d ms</string>
-    <string name="monster_strike_tip">提示：把橘色方框拉到怪物彈珠畫面中央空位，按「確定」後會在方框附近隨機 360° 拉動放開，並自動避開螢幕邊緣返回與狀態列手勢。若滑動時間大於間隔，系統會自動保留緩衝時間避免手勢中斷。</string>
+    <string name="switch_perfect_gauge">轉蛋角 1.0× 聚能對時（Perfect）</string>
+    <string name="label_perfect_release_value">聚能放手時間：%1$d ms</string>
+    <string name="btn_minus_50">-50ms</string>
+    <string name="btn_minus_10">-10ms</string>
+    <string name="btn_plus_10">+10ms</string>
+    <string name="btn_plus_50">+50ms</string>
+    <string name="perfect_gauge_tip">預設 700ms 對應轉蛋角 1.0× 第一圈滿條（依機型延遲約 620～780ms）。若放太早按 +10ms、拉過頭按 -10ms；遊戲執行中也可直接按紅色停止鈕下方的 -10／+10 即時微調！</string>
+    <string name="monster_strike_tip">提示：把橘色方框拉到怪物彈珠畫面中央空位，按「確定」後會在方框附近隨機 360° 拉動放開，並自動避開螢幕邊緣返回與狀態列手勢。若滑動／對時時間大於間隔，系統會自動保留緩衝避免手勢中斷。</string>
 
     <string name="usage_section_title">使用步驟</string>
-    <string name="usage_steps">1. 開啟無障礙服務後，螢幕會出現懸浮按鈕（藍色＝連點、橘色＝彈珠亂拉），可自由拖曳。\n2. 點擊懸浮按鈕會出現可拖曳方框與浮動控制列，也可在控制列一鍵切換「連點／彈珠亂拉」。\n3. 把方框拉到目標位置並按綠色「確定」，即會依上方設定的速度／間隔執行；點擊紅色停止按鈕或關閉螢幕即可停止。\n4. 長按懸浮按鈕（FAB）可隨時開啟本 App 調整速度、模式與滑動力道。</string>
+    <string name="usage_steps">1. 開啟無障礙服務後，螢幕會出現懸浮按鈕（藍色＝連點、橘色＝彈珠亂拉），可自由拖曳。\n2. 點擊懸浮按鈕會出現可拖曳方框與浮動控制列，也可在控制列一鍵切換「連點／彈珠亂拉」。\n3. 把方框拉到目標位置並按綠色「確定」，即會依上方設定的速度／間隔執行；點擊紅色停止按鈕或關閉螢幕即可停止。\n4. 彈珠亂拉預設開啟「轉蛋角 1.0× 聚能對時」，執行中可直接按停止鈕下方的 -10／+10 微調放手時間，長按 FAB 可隨時回到本設定頁面。</string>
 
     <string name="test_area_title">點擊／亂拉測試區</string>
     <string name="test_area_hint">把目標方框拉到這裡按「確定」即可直接測試連點或彈珠亂拉</string>
     <string name="test_area_counts">點擊：%1$d 次 · 拉動：%2$d 次</string>
     <string name="test_area_swipe_empty">最近一次拉動：尚無紀錄</string>
-    <string name="test_area_swipe_detail">最近一次拉動：%1$d px（%2$d°）</string>
+    <string name="test_area_swipe_detail">最近一次拉動：%1$d px（%2$d° · 持續 %3$d ms）</string>
     <string name="btn_reset_test_count">重設次數</string>
 
     <string name="toast_enable_service_first">請先開啟無障礙服務</string>

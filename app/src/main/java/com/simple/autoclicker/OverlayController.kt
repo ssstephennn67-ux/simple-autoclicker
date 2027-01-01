@@ -27,6 +27,7 @@ class OverlayController(
     private val context: Context,
     private val getConfig: () -> ClickerConfig,
     private val onToggleActionType: () -> Unit,
+    private val onAdjustPerfectMs: (deltaMs: Long) -> Unit,
     private val onStartClicking: (x: Float, y: Float) -> Unit,
     private val onStopClicking: () -> Unit,
     private val onOpenAppSettings: () -> Unit,
@@ -48,6 +49,7 @@ class OverlayController(
     private var idleFabView: FrameLayout? = null
     private var modeToggleBtnView: TextView? = null
     private var runningCountView: TextView? = null
+    private var runningTuneRow: LinearLayout? = null
     private var lastActionCount = 0
 
     private var targetBoxView: TargetBoxView? = null
@@ -112,6 +114,11 @@ class OverlayController(
             ClickerMode.RUNNING -> {
                 targetBoxView?.setActionType(config.actionType)
                 runningCountView?.text = formatRunningLabel(config, lastActionCount)
+                runningTuneRow?.visibility = if (isPerfectTimingActive(config)) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
             }
         }
     }
@@ -335,7 +342,7 @@ class OverlayController(
         currentMode = ClickerMode.RUNNING
         lastActionCount = 0
 
-        val stopContainer = createRunningStopView(config)
+        val (stopContainer, stopFab) = createRunningStopView(config)
         stopContainer.measure(
             View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(screenH, View.MeasureSpec.AT_MOST)
@@ -365,7 +372,7 @@ class OverlayController(
             touchable = true
         )
         attachDragAndTapListener(
-            view = stopContainer,
+            view = stopFab,
             params = stopParams,
             onPositionChanged = { newX, newY ->
                 savedIdleFabX = newX
@@ -377,7 +384,8 @@ class OverlayController(
             },
             onLongPress = {
                 onOpenAppSettings()
-            }
+            },
+            windowRootView = stopContainer
         )
 
         controlView = stopContainer
@@ -411,13 +419,13 @@ class OverlayController(
         }
     }
 
-    private fun createRunningStopView(config: ClickerConfig): LinearLayout {
+    private fun createRunningStopView(config: ClickerConfig): Pair<LinearLayout, FrameLayout> {
         val fab = createCircularFab(
             backgroundColor = Color.parseColor("#E53935"),
             iconRes = R.drawable.ic_fab_stop,
             contentDescription = "停止執行"
         ).apply {
-            isClickable = false
+            isClickable = true
             layoutParams = LinearLayout.LayoutParams(fabSizePx, fabSizePx).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
@@ -445,13 +453,64 @@ class OverlayController(
         }
         runningCountView = countLabel
 
-        return LinearLayout(context).apply {
+        val minusBtn = createTunePillButton(text = "-10", deltaMs = -10L)
+        val plusBtn = createTunePillButton(text = "+10", deltaMs = 10L)
+        val tuneRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = if (isPerfectTimingActive(config)) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            addView(minusBtn)
+            addView(
+                plusBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(4)
+                }
+            )
+        }
+        runningTuneRow = tuneRow
+
+        val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            isClickable = true
+            isClickable = false
             isFocusable = false
             addView(fab)
             addView(countLabel)
+            addView(tuneRow)
+        }
+        return Pair(container, fab)
+    }
+
+    private fun createTunePillButton(text: String, deltaMs: Long): TextView {
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(10).toFloat()
+            setColor(Color.parseColor("#E6263238"))
+            setStroke(dp(1), Color.parseColor("#66FFFFFF"))
+        }
+        return TextView(context).apply {
+            this.text = text
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            paint.isFakeBoldText = true
+            background = bg
+            gravity = Gravity.CENTER
+            minWidth = dp(34)
+            minHeight = dp(24)
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            isClickable = true
+            isFocusable = false
+            setOnClickListener { onAdjustPerfectMs(deltaMs) }
         }
     }
 
@@ -576,11 +635,16 @@ class OverlayController(
         }
     }
 
+    private fun isPerfectTimingActive(config: ClickerConfig): Boolean {
+        return config.actionType == ActionType.MONSTER_STRIKE_SWIPE && config.perfectGaugeEnabled
+    }
+
     private fun formatRunningLabel(config: ClickerConfig, count: Int): String {
         val interval = ClickerSettings.formatIntervalLabel(config.intervalMs)
-        return when (config.actionType) {
-            ActionType.TAP -> "$interval · $count"
-            ActionType.MONSTER_STRIKE_SWIPE -> "亂拉 $interval · $count"
+        return when {
+            config.actionType == ActionType.TAP -> "$interval · $count"
+            config.perfectGaugeEnabled -> "P ${config.perfectReleaseMs}ms · $count"
+            else -> "亂拉 $interval · $count"
         }
     }
 
@@ -590,7 +654,8 @@ class OverlayController(
         params: WindowManager.LayoutParams,
         onPositionChanged: ((x: Int, y: Int) -> Unit)?,
         onTap: (() -> Unit)?,
-        onLongPress: (() -> Unit)? = null
+        onLongPress: (() -> Unit)? = null,
+        windowRootView: View = view
     ) {
         var startX = 0
         var startY = 0
@@ -643,8 +708,8 @@ class OverlayController(
                     }
                     if (isDragging) {
                         val (screenW, screenH) = getScreenSize()
-                        val viewW = if (v.width > 0) v.width else fabSizePx
-                        val viewH = if (v.height > 0) v.height else fabSizePx
+                        val viewW = if (windowRootView.width > 0) windowRootView.width else fabSizePx
+                        val viewH = if (windowRootView.height > 0) windowRootView.height else fabSizePx
                         val clamped = ClickerGeometry.clampTopLeft(
                             x = (startX + dx).roundToInt(),
                             y = (startY + dy).roundToInt(),
@@ -655,7 +720,7 @@ class OverlayController(
                         )
                         params.x = clamped.x
                         params.y = clamped.y
-                        safeUpdateViewLayout(v, params)
+                        safeUpdateViewLayout(windowRootView, params)
                         onPositionChanged?.invoke(clamped.x, clamped.y)
                     }
                     true
@@ -755,6 +820,7 @@ class OverlayController(
         idleFabView = null
         modeToggleBtnView = null
         runningCountView = null
+        runningTuneRow = null
     }
 
     private fun removeTargetBox() {
