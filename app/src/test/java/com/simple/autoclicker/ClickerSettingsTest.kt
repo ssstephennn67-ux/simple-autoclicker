@@ -48,6 +48,11 @@ class ClickerSettingsTest {
         assertEquals(600L, high.swipeDurationMs)
         assertEquals(50, high.swipeDistancePercent)
         assertEquals(1500L, high.perfectReleaseMs)
+        assertEquals(true, ClickerConfig().aimDebugOverlayEnabled)
+        assertEquals(
+            false,
+            ClickerSettings.normalizeConfig(ClickerConfig(aimDebugOverlayEnabled = false)).aimDebugOverlayEnabled
+        )
     }
 
     @Test
@@ -64,6 +69,43 @@ class ClickerSettingsTest {
         assertEquals("1s", ClickerSettings.formatIntervalLabel(1000L))
         assertEquals("1.5s", ClickerSettings.formatIntervalLabel(1500L))
         assertEquals("3s", ClickerSettings.formatIntervalLabel(3000L))
+    }
+
+    @Test
+    fun formatRunningOverlayLabel_reflectsAimStatusAndModes() {
+        val tapConfig = ClickerConfig(actionType = ActionType.TAP, intervalMs = 1000L)
+        assertEquals("1s · 3", ClickerSettings.formatRunningOverlayLabel(tapConfig, 3, AimStatus.AIM_HIT))
+
+        val aimPerfect = ClickerConfig(
+            actionType = ActionType.MONSTER_STRIKE_SWIPE,
+            intervalMs = 1200L,
+            perfectGaugeEnabled = true,
+            perfectReleaseMs = 700L,
+            autoAimTeammateEnabled = true
+        )
+        assertEquals("瞄準 700ms · 4", ClickerSettings.formatRunningOverlayLabel(aimPerfect, 4, AimStatus.NONE))
+        assertEquals("✓瞄準 700ms · 4", ClickerSettings.formatRunningOverlayLabel(aimPerfect, 4, AimStatus.AIM_HIT))
+        assertEquals("未識別(亂拉) · 4", ClickerSettings.formatRunningOverlayLabel(aimPerfect, 4, AimStatus.AIM_NO_MATCH))
+        assertEquals("無截圖權限 · 4", ClickerSettings.formatRunningOverlayLabel(aimPerfect, 4, AimStatus.PERMISSION_DENIED))
+        assertEquals("截圖冷卻中 · 4", ClickerSettings.formatRunningOverlayLabel(aimPerfect, 4, AimStatus.RATE_LIMITED))
+        assertEquals("截圖失敗 · 4", ClickerSettings.formatRunningOverlayLabel(aimPerfect, 4, AimStatus.SCREENSHOT_ERROR))
+
+        val aimNoPerfect = aimPerfect.copy(perfectGaugeEnabled = false, intervalMs = 1500L)
+        assertEquals("✓瞄準 1.5s · 2", ClickerSettings.formatRunningOverlayLabel(aimNoPerfect, 2, AimStatus.AIM_HIT))
+
+        assertEquals(
+            "P 700ms · 2",
+            ClickerSettings.formatRunningOverlayLabel(aimPerfect, 2, AimStatus.AIM_HIT, autoAimSupported = false)
+        )
+        assertEquals(
+            "亂拉 1.5s · 2",
+            ClickerSettings.formatRunningOverlayLabel(aimNoPerfect, 2, AimStatus.AIM_HIT, autoAimSupported = false)
+        )
+
+        val noAimPerfect = aimPerfect.copy(autoAimTeammateEnabled = false)
+        val noAimRaw = noAimPerfect.copy(perfectGaugeEnabled = false, intervalMs = 1500L)
+        assertEquals("P 700ms · 2", ClickerSettings.formatRunningOverlayLabel(noAimPerfect, 2, AimStatus.AIM_HIT))
+        assertEquals("亂拉 1.5s · 2", ClickerSettings.formatRunningOverlayLabel(noAimRaw, 2, AimStatus.AIM_HIT))
     }
 
     @Test

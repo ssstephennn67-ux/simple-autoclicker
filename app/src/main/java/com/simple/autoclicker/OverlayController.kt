@@ -49,11 +49,14 @@ class OverlayController(
     private var idleFabView: FrameLayout? = null
     private var modeToggleBtnView: TextView? = null
     private var runningCountView: TextView? = null
+    private var runningCountBg: GradientDrawable? = null
     private var runningTuneRow: LinearLayout? = null
     private var lastActionCount = 0
+    private var lastAimStatus: AimStatus = AimStatus.NONE
 
     private var targetBoxView: TargetBoxView? = null
     private var targetParams: WindowManager.LayoutParams? = null
+    private var aimDebugOverlayView: AimDebugOverlayView? = null
 
     private var isOverlayVisible = false
     private var currentMode = ClickerMode.IDLE
@@ -72,6 +75,8 @@ class OverlayController(
         if (currentMode == ClickerMode.RUNNING) {
             onStopClicking()
         }
+        clearAimDebugOverlay()
+        lastAimStatus = AimStatus.NONE
         removeTargetBox()
         removeControlView()
         currentMode = ClickerMode.IDLE
@@ -85,6 +90,27 @@ class OverlayController(
     }
 
     fun getCurrentScreenSize(): Pair<Int, Int> = getScreenSize()
+
+    fun clearAimDebugOverlay(): Boolean {
+        val debugView = aimDebugOverlayView ?: return false
+        debugView.clearAndCancel()
+        safeRemoveView(debugView)
+        aimDebugOverlayView = null
+        return true
+    }
+
+    fun updateAimStatus(status: AimStatus, aimResult: AimResult?) {
+        lastAimStatus = status
+        if (currentMode != ClickerMode.RUNNING) return
+        val config = getConfig()
+        runningCountView?.text = formatRunningLabel(config, lastActionCount)
+        runningCountBg?.setColor(runningPillColor(config, status))
+        if (status == AimStatus.AIM_HIT && aimResult != null && config.aimDebugOverlayEnabled) {
+            showAimDebugOverlay(aimResult)
+        } else {
+            clearAimDebugOverlay()
+        }
+    }
 
     fun refreshConfigAppearance() {
         val config = getConfig()
@@ -114,10 +140,17 @@ class OverlayController(
             ClickerMode.RUNNING -> {
                 targetBoxView?.setActionType(config.actionType)
                 runningCountView?.text = formatRunningLabel(config, lastActionCount)
+                runningCountBg?.setColor(runningPillColor(config, lastAimStatus))
                 runningTuneRow?.visibility = if (isPerfectTimingActive(config)) {
                     View.VISIBLE
                 } else {
                     View.GONE
+                }
+                if (!config.aimDebugOverlayEnabled ||
+                    !config.autoAimTeammateEnabled ||
+                    config.actionType != ActionType.MONSTER_STRIKE_SWIPE
+                ) {
+                    clearAimDebugOverlay()
                 }
             }
         }
@@ -169,13 +202,37 @@ class OverlayController(
     }
 
     fun destroy() {
+        clearAimDebugOverlay()
+        lastAimStatus = AimStatus.NONE
         removeTargetBox()
         removeControlView()
         isOverlayVisible = false
         currentMode = ClickerMode.IDLE
     }
 
+    private fun showAimDebugOverlay(aim: AimResult) {
+        clearAimDebugOverlay()
+        val (screenW, screenH) = getScreenSize()
+        val debugView = AimDebugOverlayView(context)
+        val params = createOverlayParams(
+            width = screenW,
+            height = screenH,
+            x = 0,
+            y = 0,
+            touchable = false
+        )
+        safeAddView(debugView, params)
+        aimDebugOverlayView = debugView
+        debugView.showAim(aim, screenW, screenH) {
+            if (aimDebugOverlayView === debugView) {
+                clearAimDebugOverlay()
+            }
+        }
+    }
+
     private fun enterIdleMode() {
+        clearAimDebugOverlay()
+        lastAimStatus = AimStatus.NONE
         removeTargetBox()
         removeControlView()
         currentMode = ClickerMode.IDLE
@@ -230,6 +287,8 @@ class OverlayController(
     }
 
     private fun enterPositioningMode() {
+        clearAimDebugOverlay()
+        lastAimStatus = AimStatus.NONE
         removeControlView()
         removeTargetBox()
         currentMode = ClickerMode.POSITIONING
@@ -344,6 +403,8 @@ class OverlayController(
         safeUpdateViewLayout(boxView, boxParams)
 
         // Replace control bar with red Stop FAB + compact counter pill
+        clearAimDebugOverlay()
+        lastAimStatus = AimStatus.NONE
         removeControlView()
         currentMode = ClickerMode.RUNNING
         lastActionCount = 0
@@ -440,8 +501,9 @@ class OverlayController(
         val countBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(10).toFloat()
-            setColor(Color.parseColor("#D9212121"))
+            setColor(runningPillColor(config, lastAimStatus))
         }
+        runningCountBg = countBg
         val countLabel = TextView(context).apply {
             text = formatRunningLabel(config, 0)
             setTextColor(Color.WHITE)
@@ -637,7 +699,7 @@ class OverlayController(
     private fun modeToggleLabel(config: ClickerConfig): String {
         return when {
             config.actionType == ActionType.TAP -> "連點"
-            config.autoAimTeammateEnabled -> "彈珠瞄準"
+            config.autoAimTeammateEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> "彈珠瞄準"
             else -> "彈珠亂拉"
         }
     }
@@ -647,13 +709,27 @@ class OverlayController(
     }
 
     private fun formatRunningLabel(config: ClickerConfig, count: Int): String {
-        val interval = ClickerSettings.formatIntervalLabel(config.intervalMs)
-        return when {
-            config.actionType == ActionType.TAP -> "$interval · $count"
-            config.autoAimTeammateEnabled && config.perfectGaugeEnabled -> "瞄準 ${config.perfectReleaseMs}ms · $count"
-            config.autoAimTeammateEnabled -> "瞄準 $interval · $count"
-            config.perfectGaugeEnabled -> "P ${config.perfectReleaseMs}ms · $count"
-            else -> "亂拉 $interval · $count"
+        return ClickerSettings.formatRunningOverlayLabel(
+            config = config,
+            count = count,
+            aimStatus = lastAimStatus,
+            autoAimSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        )
+    }
+
+    private fun runningPillColor(config: ClickerConfig, status: AimStatus): Int {
+        val autoAimActive = config.actionType == ActionType.MONSTER_STRIKE_SWIPE &&
+            config.autoAimTeammateEnabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        return if (autoAimActive) {
+            when (status) {
+                AimStatus.AIM_HIT -> Color.parseColor("#E61B5E20")
+                AimStatus.AIM_NO_MATCH, AimStatus.RATE_LIMITED -> Color.parseColor("#E6E65100")
+                AimStatus.PERMISSION_DENIED, AimStatus.SCREENSHOT_ERROR -> Color.parseColor("#E6B71C1C")
+                AimStatus.NONE -> Color.parseColor("#D9212121")
+            }
+        } else {
+            Color.parseColor("#D9212121")
         }
     }
 
@@ -829,6 +905,7 @@ class OverlayController(
         idleFabView = null
         modeToggleBtnView = null
         runningCountView = null
+        runningCountBg = null
         runningTuneRow = null
     }
 

@@ -12,6 +12,15 @@ enum class ActionType {
     MONSTER_STRIKE_SWIPE
 }
 
+enum class AimStatus {
+    NONE,
+    AIM_HIT,
+    AIM_NO_MATCH,
+    PERMISSION_DENIED,
+    RATE_LIMITED,
+    SCREENSHOT_ERROR
+}
+
 data class ClickerConfig(
     val actionType: ActionType = ActionType.TAP,
     val intervalMs: Long = 1000L,
@@ -19,7 +28,8 @@ data class ClickerConfig(
     val swipeDistancePercent: Int = 30,
     val perfectGaugeEnabled: Boolean = true,
     val perfectReleaseMs: Long = 700L,
-    val autoAimTeammateEnabled: Boolean = true
+    val autoAimTeammateEnabled: Boolean = true,
+    val aimDebugOverlayEnabled: Boolean = true
 )
 
 object ClickerSettings {
@@ -31,6 +41,7 @@ object ClickerSettings {
     private const val KEY_PERFECT_GAUGE_ENABLED = "perfect_gauge_enabled"
     private const val KEY_PERFECT_RELEASE_MS = "perfect_release_ms"
     private const val KEY_AUTO_AIM_TEAMMATE_ENABLED = "auto_aim_teammate_enabled"
+    private const val KEY_AIM_DEBUG_OVERLAY_ENABLED = "aim_debug_overlay_enabled"
 
     const val MIN_INTERVAL_MS = 100L
     const val MAX_INTERVAL_MS = 10000L
@@ -62,6 +73,7 @@ object ClickerSettings {
         val perfectEnabled = prefs.getBoolean(KEY_PERFECT_GAUGE_ENABLED, true)
         val rawPerfectRelease = prefs.getLong(KEY_PERFECT_RELEASE_MS, 700L)
         val autoAimEnabled = prefs.getBoolean(KEY_AUTO_AIM_TEAMMATE_ENABLED, true)
+        val aimDebugEnabled = prefs.getBoolean(KEY_AIM_DEBUG_OVERLAY_ENABLED, true)
         return normalizeConfig(
             ClickerConfig(
                 actionType = actionType,
@@ -70,7 +82,8 @@ object ClickerSettings {
                 swipeDistancePercent = rawDistance,
                 perfectGaugeEnabled = perfectEnabled,
                 perfectReleaseMs = rawPerfectRelease,
-                autoAimTeammateEnabled = autoAimEnabled
+                autoAimTeammateEnabled = autoAimEnabled,
+                aimDebugOverlayEnabled = aimDebugEnabled
             )
         )
     }
@@ -86,6 +99,7 @@ object ClickerSettings {
             .putBoolean(KEY_PERFECT_GAUGE_ENABLED, normalized.perfectGaugeEnabled)
             .putLong(KEY_PERFECT_RELEASE_MS, normalized.perfectReleaseMs)
             .putBoolean(KEY_AUTO_AIM_TEAMMATE_ENABLED, normalized.autoAimTeammateEnabled)
+            .putBoolean(KEY_AIM_DEBUG_OVERLAY_ENABLED, normalized.aimDebugOverlayEnabled)
             .apply()
     }
 
@@ -121,7 +135,8 @@ object ClickerSettings {
             swipeDistancePercent = snappedDistance,
             perfectGaugeEnabled = config.perfectGaugeEnabled,
             perfectReleaseMs = snappedPerfectRelease,
-            autoAimTeammateEnabled = config.autoAimTeammateEnabled
+            autoAimTeammateEnabled = config.autoAimTeammateEnabled,
+            aimDebugOverlayEnabled = config.aimDebugOverlayEnabled
         )
     }
 
@@ -131,6 +146,42 @@ object ClickerSettings {
             safe < 1000L -> "${safe}ms"
             safe % 1000L == 0L -> "${safe / 1000L}s"
             else -> String.format(Locale.US, "%.1fs", safe / 1000.0)
+        }
+    }
+
+    fun formatRunningOverlayLabel(
+        config: ClickerConfig,
+        count: Int,
+        aimStatus: AimStatus = AimStatus.NONE,
+        autoAimSupported: Boolean = true
+    ): String {
+        val interval = formatIntervalLabel(config.intervalMs)
+        if (config.actionType == ActionType.TAP) {
+            return "$interval · $count"
+        }
+        val autoAimActive = autoAimSupported && config.autoAimTeammateEnabled
+        if (autoAimActive) {
+            return when (aimStatus) {
+                AimStatus.NONE -> if (config.perfectGaugeEnabled) {
+                    "瞄準 ${config.perfectReleaseMs}ms · $count"
+                } else {
+                    "瞄準 $interval · $count"
+                }
+                AimStatus.AIM_HIT -> if (config.perfectGaugeEnabled) {
+                    "✓瞄準 ${config.perfectReleaseMs}ms · $count"
+                } else {
+                    "✓瞄準 $interval · $count"
+                }
+                AimStatus.AIM_NO_MATCH -> "未識別(亂拉) · $count"
+                AimStatus.PERMISSION_DENIED -> "無截圖權限 · $count"
+                AimStatus.RATE_LIMITED -> "截圖冷卻中 · $count"
+                AimStatus.SCREENSHOT_ERROR -> "截圖失敗 · $count"
+            }
+        }
+        return if (config.perfectGaugeEnabled) {
+            "P ${config.perfectReleaseMs}ms · $count"
+        } else {
+            "亂拉 $interval · $count"
         }
     }
 

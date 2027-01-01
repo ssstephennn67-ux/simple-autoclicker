@@ -17,7 +17,13 @@
     <string name="status_mode_running_tap">連點中（%1$s，已點擊 %2$d 次）</string>
     <string name="status_mode_running_swipe">彈珠亂拉中（%1$s，已拉動 %2$d 次）</string>
     <string name="status_mode_running_swipe_perfect">彈珠 1.0× 聚能對時中（%1$d ms，已拉動 %2$d 次）</string>
-    <string name="status_mode_running_swipe_aim">彈珠自動撞隊友中（%1$s，已拉動 %2$d 次）</string>
+    <string name="status_mode_running_swipe_aim">彈珠自動撞隊友中（%1$s · %2$s，已拉動 %3$d 次）</string>
+    <string name="aim_status_pending">等待截圖</string>
+    <string name="aim_status_hit">已瞄準隊友</string>
+    <string name="aim_status_no_match">未識別（退回亂拉）</string>
+    <string name="aim_status_permission_denied">無截圖權限（請重開無障礙）</string>
+    <string name="aim_status_rate_limited">截圖冷卻中</string>
+    <string name="aim_status_error">截圖失敗（退回亂拉）</string>
     <string name="status_overlay_hidden">懸浮按鈕已隱藏</string>
 
     <string name="btn_open_accessibility">前往開啟無障礙服務</string>
@@ -39,7 +45,8 @@
     <string name="preset_2000ms">2s</string>
     <string name="preset_3000ms">3s</string>
     <string name="switch_auto_aim_teammate">自動撞最近隊友（Android 11+）</string>
-    <string name="auto_aim_teammate_tip">自動截圖辨識底部 4 位我方頭像與場上位置（含同角艦隊光圈判斷），瞄準離目前行動角色最近的隊友反向拉彈弓；若畫面過場或遮擋辨識不到會自動退回隨機亂拉。\n重要：更新 v1.4 後請到無障礙設定將「簡易連點器」關閉再重新開啟一次，讓系統啟用截圖權限。</string>
+    <string name="auto_aim_teammate_tip">自動截圖辨識底部 4 位我方頭像與場上位置（含同角艦隊光圈判斷），瞄準離目前行動角色最近的隊友反向拉彈弓。執行時懸浮標籤會以綠底（✓瞄準）／橘底（未識別退回亂拉或冷卻）／紅底（無截圖權限或失敗）即時顯示狀態，並可在下方開啟藍圈→綠圈瞄準標記。\n重要：更新 v1.5 後請到無障礙設定將「簡易連點器」關閉再重新開啟一次，讓系統啟用截圖權限。</string>
+    <string name="switch_aim_debug_overlay">顯示瞄準標記（藍圈＝自己、綠圈＝最近隊友）</string>
     <string name="auto_aim_requires_android_11">您的手機低於 Android 11，無法使用無障礙自動截圖，將使用隨機方向拉動。</string>
     <string name="label_swipe_distance_value">拉動距離（力道）：%1$d%% 螢幕寬度</string>
     <string name="label_swipe_duration_value">滑動時間：%1$d ms</string>
@@ -53,7 +60,7 @@
     <string name="monster_strike_tip">提示：把橘色方框拉到怪物彈珠畫面中央空位，按「確定」後會自動避開螢幕邊緣返回與狀態列手勢；開啟自動撞隊友時間隔會自動維持至少 1.2 秒以配合系統截圖冷卻。</string>
 
     <string name="usage_section_title">使用步驟</string>
-    <string name="usage_steps">1. 開啟無障礙服務後（更新 v1.4 請先關掉重開一次），螢幕會出現懸浮按鈕（藍色＝連點、橘色＝怪物彈珠），可自由拖曳。\n2. 點擊懸浮按鈕會出現方框與浮動控制列，也可在控制列一鍵切換「連點／彈珠瞄準」。\n3. 把方框拉到空位並按綠色「確定」，預設會自動截圖鎖定最近隊友反向拉出，並以 1.0× 聚能對時放手。\n4. 執行中可直接按停止鈕下方的 -10／+10 微調放手時間，長按 FAB 可隨時回到本設定頁面。</string>
+    <string name="usage_steps">1. 開啟無障礙服務後（從 v1.3 以前更新至 v1.5 請先關掉重開一次），螢幕會出現懸浮按鈕（藍色＝連點、橘色＝怪物彈珠），可自由拖曳。\n2. 點擊懸浮按鈕會出現方框與浮動控制列，也可在控制列一鍵切換「連點／彈珠瞄準」。\n3. 把方框拉到空位並按綠色「確定」，預設會自動截圖鎖定最近隊友反向拉出，並以 1.0× 聚能對時放手；懸浮標籤顏色與藍綠標記會即時顯示有沒有瞄中。\n4. 執行中可直接按停止鈕下方的 -10／+10 微調放手時間，長按 FAB 可隨時回到本設定頁面。</string>
 
     <string name="test_area_title">點擊／亂拉測試區</string>
     <string name="test_area_hint">把目標方框拉到這裡按「確定」即可直接測試連點或彈珠亂拉</string>

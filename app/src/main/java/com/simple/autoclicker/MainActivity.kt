@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layoutSwipeSettings: LinearLayout
     private lateinit var switchAutoAimTeammate: MaterialSwitch
     private lateinit var tvAutoAimTip: TextView
+    private lateinit var switchAimDebugOverlay: MaterialSwitch
     private lateinit var tvSwipeDistanceValue: TextView
     private lateinit var sliderSwipeDistance: Slider
     private lateinit var switchPerfectGauge: MaterialSwitch
@@ -108,6 +109,7 @@ class MainActivity : AppCompatActivity() {
         layoutSwipeSettings = findViewById(R.id.layoutSwipeSettings)
         switchAutoAimTeammate = findViewById(R.id.switchAutoAimTeammate)
         tvAutoAimTip = findViewById(R.id.tvAutoAimTip)
+        switchAimDebugOverlay = findViewById(R.id.switchAimDebugOverlay)
         tvSwipeDistanceValue = findViewById(R.id.tvSwipeDistanceValue)
         sliderSwipeDistance = findViewById(R.id.sliderSwipeDistance)
         switchPerfectGauge = findViewById(R.id.switchPerfectGauge)
@@ -187,14 +189,21 @@ class MainActivity : AppCompatActivity() {
 
         if (supportsAutoAimScreenshot) {
             switchAutoAimTeammate.isEnabled = true
+            switchAimDebugOverlay.isEnabled = true
             tvAutoAimTip.setText(R.string.auto_aim_teammate_tip)
             switchAutoAimTeammate.setOnCheckedChangeListener { _, isChecked ->
                 if (isUpdatingSettingsUi) return@setOnCheckedChangeListener
                 applyConfigChange(currentConfig.copy(autoAimTeammateEnabled = isChecked))
             }
+            switchAimDebugOverlay.setOnCheckedChangeListener { _, isChecked ->
+                if (isUpdatingSettingsUi) return@setOnCheckedChangeListener
+                applyConfigChange(currentConfig.copy(aimDebugOverlayEnabled = isChecked))
+            }
         } else {
             switchAutoAimTeammate.isEnabled = false
             switchAutoAimTeammate.isChecked = false
+            switchAimDebugOverlay.isEnabled = false
+            switchAimDebugOverlay.isChecked = false
             tvAutoAimTip.setText(R.string.auto_aim_requires_android_11)
         }
 
@@ -364,6 +373,7 @@ class MainActivity : AppCompatActivity() {
             updateIntervalLabel(normalized.intervalMs)
 
             switchAutoAimTeammate.isChecked = supportsAutoAimScreenshot && normalized.autoAimTeammateEnabled
+            switchAimDebugOverlay.isChecked = supportsAutoAimScreenshot && normalized.aimDebugOverlayEnabled
 
             sliderSwipeDistance.value = normalized.swipeDistancePercent.toFloat()
             tvSwipeDistanceValue.text = getString(
@@ -395,6 +405,11 @@ class MainActivity : AppCompatActivity() {
     private fun updateSwipeSubVisibility(config: ClickerConfig) {
         val isSwipe = config.actionType == ActionType.MONSTER_STRIKE_SWIPE
         layoutSwipeSettings.visibility = if (isSwipe) View.VISIBLE else View.GONE
+        switchAimDebugOverlay.visibility = if (supportsAutoAimScreenshot && config.autoAimTeammateEnabled) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         layoutPerfectTiming.visibility = if (config.perfectGaugeEnabled) View.VISIBLE else View.GONE
         layoutRawSwipeDuration.visibility = if (config.perfectGaugeEnabled) View.GONE else View.VISIBLE
     }
@@ -467,7 +482,15 @@ class MainActivity : AppCompatActivity() {
                             } else {
                                 intervalLabel
                             }
-                            getString(R.string.status_mode_running_swipe_aim, detail, count)
+                            val aimStatusRes = when (AutoClickerAccessibilityService.lastAimStatus) {
+                                AimStatus.NONE -> R.string.aim_status_pending
+                                AimStatus.AIM_HIT -> R.string.aim_status_hit
+                                AimStatus.AIM_NO_MATCH -> R.string.aim_status_no_match
+                                AimStatus.PERMISSION_DENIED -> R.string.aim_status_permission_denied
+                                AimStatus.RATE_LIMITED -> R.string.aim_status_rate_limited
+                                AimStatus.SCREENSHOT_ERROR -> R.string.aim_status_error
+                            }
+                            getString(R.string.status_mode_running_swipe_aim, detail, getString(aimStatusRes), count)
                         } else if (isSwipe && currentConfig.perfectGaugeEnabled) {
                             getString(
                                 R.string.status_mode_running_swipe_perfect,

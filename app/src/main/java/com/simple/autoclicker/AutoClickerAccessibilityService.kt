@@ -63,7 +63,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         currentConfig = ClickerSettings.load(this)
         currentMode = ClickerMode.IDLE
         clickCount = 0
-        lastAimHit = false
+        lastAimStatus = AimStatus.NONE
 
         registerScreenOffReceiver()
 
@@ -165,7 +165,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         targetX = x
         targetY = y
         clickCount = 0
-        lastAimHit = false
+        lastAimStatus = AimStatus.NONE
         isClicking = true
         currentMode = ClickerMode.RUNNING
         overlayController?.updateActionFeedback(0, null)
@@ -177,6 +177,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         val wasClicking = isClicking
         isClicking = false
         mainHandler.removeCallbacks(clickRunnable)
+        overlayController?.clearAimDebugOverlay()
         if (wasClicking || currentMode == ClickerMode.RUNNING) {
             currentMode = ClickerMode.IDLE
             notifyStateChanged()
@@ -188,12 +189,12 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             if (config.autoAimTeammateEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 performAutoAimSwipe(config, x, y)
             } else {
-                lastAimHit = false
+                lastAimStatus = AimStatus.NONE
                 val segment = buildRandomSegment(config, x, y)
                 dispatchSwipeSegment(config, segment)
             }
         } else {
-            lastAimHit = false
+            lastAimStatus = AimStatus.NONE
             val path = Path().apply {
                 moveTo(x, y)
             }
@@ -207,6 +208,34 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         if (visionExecutor.isShutdown) return
 
         isGestureInFlight = true
+        val hadDebugOverlay = overlayController?.clearAimDebugOverlay() ?: false
+        if (hadDebugOverlay) {
+            // Give SurfaceFlinger a brief frame after removing debug rings so screenshots stay clean
+            mainHandler.postDelayed(
+                {
+                    if (!isClicking) {
+                        isGestureInFlight = false
+                        return@postDelayed
+                    }
+                    captureAndDispatchAutoAim(anchorX, anchorY)
+                },
+                50L
+            )
+        } else {
+            captureAndDispatchAutoAim(anchorX, anchorY)
+        }
+    }
+
+    private fun captureAndDispatchAutoAim(anchorX: Float, anchorY: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            isGestureInFlight = false
+            return
+        }
+        if (visionExecutor.isShutdown) {
+            isGestureInFlight = false
+            return
+        }
+
         try {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
@@ -221,10 +250,14 @@ class AutoClickerAccessibilityService : AccessibilityService() {
                             }
                             val activeConfig = currentConfig
                             val segment = if (aim != null) {
-                                lastAimHit = true
+                                lastAimStatus = AimStatus.AIM_HIT
+                                overlayController?.updateAimStatus(AimStatus.AIM_HIT, aim)
+                                notifyStateChanged()
                                 buildDirectedSegment(activeConfig, anchorX, anchorY, aim.pullAngleRad)
                             } else {
-                                lastAimHit = false
+                                lastAimStatus = AimStatus.AIM_NO_MATCH
+                                overlayController?.updateAimStatus(AimStatus.AIM_NO_MATCH, null)
+                                notifyStateChanged()
                                 buildRandomSegment(activeConfig, anchorX, anchorY)
                             }
                             dispatchSwipeSegment(activeConfig, segment)
@@ -232,22 +265,44 @@ class AutoClickerAccessibilityService : AccessibilityService() {
                     }
 
                     override fun onFailure(errorCode: Int) {
+                        val status = mapScreenshotError(errorCode)
                         mainHandler.post {
                             if (!isClicking) {
                                 isGestureInFlight = false
                                 return@post
                             }
-                            lastAimHit = false
+                            lastAimStatus = status
+                            overlayController?.updateAimStatus(status, null)
+                            notifyStateChanged()
                             val segment = buildRandomSegment(currentConfig, anchorX, anchorY)
                             dispatchSwipeSegment(currentConfig, segment)
                         }
                     }
                 }
             )
-        } catch (_: Exception) {
-            lastAimHit = false
-            val segment = buildRandomSegment(config, anchorX, anchorY)
-            dispatchSwipeSegment(config, segment)
+        } catch (e: Exception) {
+            val status = if (e is SecurityException) {
+                AimStatus.PERMISSION_DENIED
+            } else {
+                AimStatus.SCREENSHOT_ERROR
+            }
+            lastAimStatus = status
+            overlayController?.updateAimStatus(status, null)
+            notifyStateChanged()
+            val segment = buildRandomSegment(currentConfig, anchorX, anchorY)
+            dispatchSwipeSegment(currentConfig, segment)
+        }
+    }
+
+    private fun mapScreenshotError(errorCode: Int): AimStatus {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            when (errorCode) {
+                ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS -> AimStatus.PERMISSION_DENIED
+                ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> AimStatus.RATE_LIMITED
+                else -> AimStatus.SCREENSHOT_ERROR
+            }
+        } else {
+            AimStatus.SCREENSHOT_ERROR
         }
     }
 
@@ -503,7 +558,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         isOverlayVisible = false
         currentMode = ClickerMode.IDLE
         clickCount = 0
-        lastAimHit = false
+        lastAimStatus = AimStatus.NONE
         if (instance === this) {
             instance = null
         }
@@ -534,8 +589,11 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             private set
 
         @Volatile
-        var lastAimHit: Boolean = false
+        var lastAimStatus: AimStatus = AimStatus.NONE
             private set
+
+        val lastAimHit: Boolean
+            get() = lastAimStatus == AimStatus.AIM_HIT
 
         var stateListener: (() -> Unit)? = null
 
