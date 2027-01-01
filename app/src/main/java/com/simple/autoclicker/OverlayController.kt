@@ -25,6 +25,8 @@ import kotlin.math.roundToInt
 
 class OverlayController(
     private val context: Context,
+    private val getConfig: () -> ClickerConfig,
+    private val onToggleActionType: () -> Unit,
     private val onStartClicking: (x: Float, y: Float) -> Unit,
     private val onStopClicking: () -> Unit,
     private val onOpenAppSettings: () -> Unit,
@@ -43,7 +45,10 @@ class OverlayController(
 
     private var controlView: View? = null
     private var controlParams: WindowManager.LayoutParams? = null
+    private var idleFabView: FrameLayout? = null
+    private var modeToggleBtnView: TextView? = null
     private var runningCountView: TextView? = null
+    private var lastActionCount = 0
 
     private var targetBoxView: TargetBoxView? = null
     private var targetParams: WindowManager.LayoutParams? = null
@@ -77,10 +82,49 @@ class OverlayController(
         enterIdleMode()
     }
 
-    fun updateClickCount(count: Int) {
+    fun getCurrentScreenSize(): Pair<Int, Int> = getScreenSize()
+
+    fun refreshConfigAppearance() {
+        val config = getConfig()
+        when (currentMode) {
+            ClickerMode.IDLE -> {
+                idleFabView?.background = createOvalBackground(modeAccentColor(config.actionType))
+                idleFabView?.contentDescription = if (config.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
+                    "選擇彈珠亂拉位置"
+                } else {
+                    "選擇連點位置"
+                }
+            }
+
+            ClickerMode.POSITIONING -> {
+                targetBoxView?.setActionType(config.actionType)
+                targetBoxView?.contentDescription = if (config.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
+                    "彈珠亂拉起始方框"
+                } else {
+                    "連點目標方框"
+                }
+                modeToggleBtnView?.let { btn ->
+                    btn.text = modeToggleLabel(config.actionType)
+                    btn.background = createPillBackground(modeAccentColor(config.actionType))
+                }
+            }
+
+            ClickerMode.RUNNING -> {
+                targetBoxView?.setActionType(config.actionType)
+                runningCountView?.text = formatRunningLabel(config, lastActionCount)
+            }
+        }
+    }
+
+    fun updateActionFeedback(count: Int, swipeAngleRad: Float? = null) {
+        lastActionCount = count
         if (currentMode != ClickerMode.RUNNING) return
-        runningCountView?.text = "1s · $count"
-        targetBoxView?.pulseTapFeedback()
+        runningCountView?.text = formatRunningLabel(getConfig(), count)
+        if (swipeAngleRad != null) {
+            targetBoxView?.pulseSwipeFeedback(swipeAngleRad)
+        } else {
+            targetBoxView?.pulseTapFeedback()
+        }
     }
 
     fun onConfigurationChanged() {
@@ -129,6 +173,7 @@ class OverlayController(
         removeControlView()
         currentMode = ClickerMode.IDLE
 
+        val config = getConfig()
         val (screenW, screenH) = getScreenSize()
         val initialX = savedIdleFabX ?: (screenW - fabSizePx - dp(20))
         val initialY = savedIdleFabY ?: ((screenH * 0.45f).roundToInt())
@@ -137,9 +182,13 @@ class OverlayController(
         savedIdleFabY = clamped.y
 
         val fabView = createCircularFab(
-            backgroundColor = Color.parseColor("#1E88E5"),
+            backgroundColor = modeAccentColor(config.actionType),
             iconRes = R.drawable.ic_fab_target,
-            contentDescription = "選擇連點位置"
+            contentDescription = if (config.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
+                "選擇彈珠亂拉位置"
+            } else {
+                "選擇連點位置"
+            }
         )
         val params = createOverlayParams(
             width = fabSizePx,
@@ -166,6 +215,8 @@ class OverlayController(
 
         controlView = fabView
         controlParams = params
+        idleFabView = fabView
+        modeToggleBtnView = null
         runningCountView = null
         safeAddView(fabView, params)
         onOverlayStateChanged(true, currentMode)
@@ -176,6 +227,7 @@ class OverlayController(
         removeTargetBox()
         currentMode = ClickerMode.POSITIONING
 
+        val config = getConfig()
         val (screenW, screenH) = getScreenSize()
 
         // Window B: draggable square target box centered on screen
@@ -183,9 +235,14 @@ class OverlayController(
         val boxY = ((screenH - targetBoxSizePx) / 2f).roundToInt()
         val boxClamped = ClickerGeometry.clampTopLeft(boxX, boxY, targetBoxSizePx, targetBoxSizePx, screenW, screenH)
         val boxView = TargetBoxView(context).apply {
+            setActionType(config.actionType)
             setLocked(false)
             alpha = 1f
-            contentDescription = "連點目標方框"
+            contentDescription = if (config.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
+                "彈珠亂拉起始方框"
+            } else {
+                "連點目標方框"
+            }
         }
         val boxParams = createOverlayParams(
             width = targetBoxSizePx,
@@ -204,8 +261,13 @@ class OverlayController(
         targetParams = boxParams
         safeAddView(boxView, boxParams)
 
-        // Window A: draggable floating pill bar with Confirm / Cancel buttons
+        // Window A: draggable floating pill bar with Mode toggle / Confirm / Cancel buttons
         val controlBar = createPositioningBar(
+            config = config,
+            onToggleMode = {
+                onToggleActionType()
+                refreshConfigAppearance()
+            },
             onConfirm = { enterRunningMode() },
             onCancel = { enterIdleMode() }
         )
@@ -234,6 +296,7 @@ class OverlayController(
         )
         controlView = controlBar
         controlParams = barParams
+        idleFabView = null
         runningCountView = null
         safeAddView(controlBar, barParams)
         onOverlayStateChanged(true, currentMode)
@@ -249,6 +312,7 @@ class OverlayController(
             return
         }
 
+        val config = getConfig()
         val (screenW, screenH) = getScreenSize()
         val loc = IntArray(2)
         boxView.getLocationOnScreen(loc)
@@ -258,18 +322,20 @@ class OverlayController(
         val rawCenterY = if (boxView.height > 0) loc[1] + boxH / 2f else boxParams.y + boxH / 2f
         val tapPoint = ClickerGeometry.clampTapPoint(rawCenterX, rawCenterY, screenW, screenH)
 
-        // Make target box touch pass-through so synthetic clicks hit underlying apps
+        // Make target box touch pass-through so synthetic gestures hit underlying apps
         boxView.setOnTouchListener(null)
+        boxView.setActionType(config.actionType)
         boxView.setLocked(true)
         boxView.alpha = 0.7f
         boxParams.flags = createFlags(touchable = false)
         safeUpdateViewLayout(boxView, boxParams)
 
-        // Replace control bar with red Stop FAB + compact click counter pill
+        // Replace control bar with red Stop FAB + compact counter pill
         removeControlView()
         currentMode = ClickerMode.RUNNING
+        lastActionCount = 0
 
-        val stopContainer = createRunningStopView()
+        val stopContainer = createRunningStopView(config)
         stopContainer.measure(
             View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(screenH, View.MeasureSpec.AT_MOST)
@@ -316,6 +382,8 @@ class OverlayController(
 
         controlView = stopContainer
         controlParams = stopParams
+        idleFabView = null
+        modeToggleBtnView = null
         safeAddView(stopContainer, stopParams)
 
         onOverlayStateChanged(true, currentMode)
@@ -327,10 +395,6 @@ class OverlayController(
         iconRes: Int,
         contentDescription: String
     ): FrameLayout {
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(backgroundColor)
-        }
         val icon = ImageView(context).apply {
             setImageResource(iconRes)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -338,7 +402,7 @@ class OverlayController(
             layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
         }
         return FrameLayout(context).apply {
-            background = bg
+            background = createOvalBackground(backgroundColor)
             elevation = dp(6).toFloat()
             this.contentDescription = contentDescription
             isClickable = true
@@ -347,11 +411,11 @@ class OverlayController(
         }
     }
 
-    private fun createRunningStopView(): LinearLayout {
+    private fun createRunningStopView(config: ClickerConfig): LinearLayout {
         val fab = createCircularFab(
             backgroundColor = Color.parseColor("#E53935"),
             iconRes = R.drawable.ic_fab_stop,
-            contentDescription = "停止連點"
+            contentDescription = "停止執行"
         ).apply {
             isClickable = false
             layoutParams = LinearLayout.LayoutParams(fabSizePx, fabSizePx).apply {
@@ -365,7 +429,7 @@ class OverlayController(
             setColor(Color.parseColor("#D9212121"))
         }
         val countLabel = TextView(context).apply {
-            text = "1s · 0"
+            text = formatRunningLabel(config, 0)
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             background = countBg
@@ -392,6 +456,8 @@ class OverlayController(
     }
 
     private fun createPositioningBar(
+        config: ClickerConfig,
+        onToggleMode: () -> Unit,
         onConfirm: () -> Unit,
         onCancel: () -> Unit
     ): LinearLayout {
@@ -402,15 +468,31 @@ class OverlayController(
             setStroke(dp(1), Color.parseColor("#33000000"))
         }
 
+        val modeBtn = createPillButton(
+            text = modeToggleLabel(config.actionType),
+            backgroundColor = modeAccentColor(config.actionType),
+            onClick = onToggleMode,
+            minWidthDp = 64,
+            horizontalPaddingDp = 12,
+            textSizeSp = 13f
+        )
+        modeToggleBtnView = modeBtn
+
         val confirmBtn = createPillButton(
             text = "確定",
             backgroundColor = Color.parseColor("#2E7D32"),
-            onClick = onConfirm
+            onClick = onConfirm,
+            minWidthDp = 64,
+            horizontalPaddingDp = 16,
+            textSizeSp = 14f
         )
         val cancelBtn = createPillButton(
             text = "取消",
             backgroundColor = Color.parseColor("#616161"),
-            onClick = onCancel
+            onClick = onCancel,
+            minWidthDp = 60,
+            horizontalPaddingDp = 14,
+            textSizeSp = 14f
         )
 
         return LinearLayout(context).apply {
@@ -418,15 +500,24 @@ class OverlayController(
             gravity = Gravity.CENTER_VERTICAL
             background = containerBg
             elevation = dp(8).toFloat()
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            addView(confirmBtn)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(modeBtn)
+            addView(
+                confirmBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(8)
+                }
+            )
             addView(
                 cancelBtn,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    marginStart = dp(10)
+                    marginStart = dp(8)
                 }
             )
         }
@@ -435,26 +526,61 @@ class OverlayController(
     private fun createPillButton(
         text: String,
         backgroundColor: Int,
-        onClick: () -> Unit
+        onClick: () -> Unit,
+        minWidthDp: Int = 78,
+        horizontalPaddingDp: Int = 18,
+        textSizeSp: Float = 15f
     ): TextView {
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(20).toFloat()
-            setColor(backgroundColor)
-        }
         return TextView(context).apply {
             this.text = text
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
             paint.isFakeBoldText = true
             gravity = Gravity.CENTER
-            background = bg
-            minWidth = dp(78)
-            minHeight = dp(40)
-            setPadding(dp(18), dp(8), dp(18), dp(8))
+            background = createPillBackground(backgroundColor)
+            minWidth = dp(minWidthDp)
+            minHeight = dp(38)
+            setPadding(dp(horizontalPaddingDp), dp(7), dp(horizontalPaddingDp), dp(7))
             isClickable = true
             isFocusable = false
             setOnClickListener { onClick() }
+        }
+    }
+
+    private fun createOvalBackground(color: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+    }
+
+    private fun createPillBackground(color: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(color)
+        }
+    }
+
+    private fun modeAccentColor(actionType: ActionType): Int {
+        return when (actionType) {
+            ActionType.TAP -> Color.parseColor("#1E88E5")
+            ActionType.MONSTER_STRIKE_SWIPE -> Color.parseColor("#FB8C00")
+        }
+    }
+
+    private fun modeToggleLabel(actionType: ActionType): String {
+        return when (actionType) {
+            ActionType.TAP -> "連點"
+            ActionType.MONSTER_STRIKE_SWIPE -> "彈珠亂拉"
+        }
+    }
+
+    private fun formatRunningLabel(config: ClickerConfig, count: Int): String {
+        val interval = ClickerSettings.formatIntervalLabel(config.intervalMs)
+        return when (config.actionType) {
+            ActionType.TAP -> "$interval · $count"
+            ActionType.MONSTER_STRIKE_SWIPE -> "亂拉 $interval · $count"
         }
     }
 
@@ -626,6 +752,8 @@ class OverlayController(
         controlView?.let { safeRemoveView(it) }
         controlView = null
         controlParams = null
+        idleFabView = null
+        modeToggleBtnView = null
         runningCountView = null
     }
 

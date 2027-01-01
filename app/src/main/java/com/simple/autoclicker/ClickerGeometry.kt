@@ -1,6 +1,13 @@
 package com.simple.autoclicker
 
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
 
 enum class ClickerMode {
     IDLE,
@@ -11,6 +18,14 @@ enum class ClickerMode {
 data class PointI(val x: Int, val y: Int)
 
 data class PointFCompat(val x: Float, val y: Float)
+
+data class SwipeSegment(
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    val angleRad: Float
+)
 
 object ClickerGeometry {
 
@@ -99,5 +114,67 @@ object ClickerGeometry {
         return candidates.firstOrNull { candidate ->
             !overlaps(candidate.x, candidate.y, fabW, fabH, tapX, tapY, safeMargin)
         } ?: candidates.first()
+    }
+
+    fun generateRandomSwipe(
+        anchorX: Float,
+        anchorY: Float,
+        screenW: Int,
+        screenH: Int,
+        distancePercent: Int,
+        edgeMarginPx: Float,
+        verticalMarginPx: Float,
+        startJitterPx: Float,
+        random: Random = Random.Default
+    ): SwipeSegment {
+        val safeW = max(1, screenW).toFloat()
+        val safeH = max(1, screenH).toFloat()
+        val minX = edgeMarginPx.coerceIn(0f, safeW * 0.2f)
+        val maxX = max(minX + 1f, safeW - minX).coerceAtMost(max(1f, safeW - 1f))
+        val minY = verticalMarginPx.coerceIn(0f, safeH * 0.2f)
+        val maxY = max(minY + 1f, safeH - minY).coerceAtMost(max(1f, safeH - 1f))
+
+        val jitter = max(0f, startJitterPx)
+        val sx = (anchorX + (random.nextFloat() * 2f - 1f) * jitter).coerceIn(minX, maxX)
+        val sy = (anchorY + (random.nextFloat() * 2f - 1f) * jitter).coerceIn(minY, maxY)
+
+        val baseLen = min(safeW, safeH) * (distancePercent.coerceIn(15, 50) / 100f)
+
+        var bestEndX = sx
+        var bestEndY = sy
+        var bestDist = -1f
+
+        repeat(12) {
+            val angle = random.nextDouble(0.0, 2.0 * PI)
+            val lengthFactor = 0.75f + random.nextFloat() * 0.30f
+            val targetLen = baseLen * lengthFactor
+            val rawEndX = sx + (cos(angle) * targetLen).toFloat()
+            val rawEndY = sy + (sin(angle) * targetLen).toFloat()
+            val endX = rawEndX.coerceIn(minX, maxX)
+            val endY = rawEndY.coerceIn(minY, maxY)
+            val actualDist = hypot((endX - sx).toDouble(), (endY - sy).toDouble()).toFloat()
+            if (actualDist > bestDist) {
+                bestDist = actualDist
+                bestEndX = endX
+                bestEndY = endY
+            }
+            if (actualDist >= baseLen * 0.65f) {
+                return SwipeSegment(
+                    startX = sx,
+                    startY = sy,
+                    endX = endX,
+                    endY = endY,
+                    angleRad = atan2(endY - sy, endX - sx)
+                )
+            }
+        }
+
+        return SwipeSegment(
+            startX = sx,
+            startY = sy,
+            endX = bestEndX,
+            endY = bestEndY,
+            angleRad = atan2(bestEndY - sy, bestEndX - sx)
+        )
     }
 }

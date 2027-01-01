@@ -26,9 +26,10 @@ class AutoClickerAccessibilityService : AccessibilityService() {
     private val clickRunnable = object : Runnable {
         override fun run() {
             if (!isClicking) return
-            performTap(targetX, targetY)
+            val config = currentConfig
+            performAction(config, targetX, targetY)
             if (isClicking) {
-                mainHandler.postDelayed(this, CLICK_INTERVAL_MS)
+                mainHandler.postDelayed(this, ClickerSettings.effectiveLoopDelayMs(config))
             }
         }
     }
@@ -45,6 +46,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        currentConfig = ClickerSettings.load(this)
         currentMode = ClickerMode.IDLE
         clickCount = 0
 
@@ -52,6 +54,8 @@ class AutoClickerAccessibilityService : AccessibilityService() {
 
         overlayController = OverlayController(
             context = this,
+            getConfig = { currentConfig },
+            onToggleActionType = { toggleActionType() },
             onStartClicking = { x, y -> startClicking(x, y) },
             onStopClicking = { stopClicking() },
             onOpenAppSettings = { openAppSettings() },
@@ -65,7 +69,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // No accessibility events need processing for fixed-coordinate tapping
+        // No accessibility events need processing for fixed-coordinate gestures
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -101,6 +105,23 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         overlayController?.resetToIdle()
     }
 
+    fun updateConfig(newConfig: ClickerConfig) {
+        val normalized = ClickerSettings.normalizeConfig(newConfig)
+        currentConfig = normalized
+        ClickerSettings.save(this, normalized)
+        overlayController?.refreshConfigAppearance()
+        notifyStateChanged()
+    }
+
+    private fun toggleActionType() {
+        val nextType = if (currentConfig.actionType == ActionType.TAP) {
+            ActionType.MONSTER_STRIKE_SWIPE
+        } else {
+            ActionType.TAP
+        }
+        updateConfig(currentConfig.copy(actionType = nextType))
+    }
+
     private fun openAppSettings() {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(
@@ -123,9 +144,9 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         clickCount = 0
         isClicking = true
         currentMode = ClickerMode.RUNNING
-        overlayController?.updateClickCount(0)
+        overlayController?.updateActionFeedback(0, null)
         notifyStateChanged()
-        mainHandler.postDelayed(clickRunnable, CLICK_INTERVAL_MS)
+        mainHandler.postDelayed(clickRunnable, ClickerSettings.effectiveLoopDelayMs(currentConfig))
     }
 
     private fun stopClicking() {
@@ -138,14 +159,44 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun performTap(x: Float, y: Float) {
-        val path = Path().apply {
-            moveTo(x, y)
+    private fun performAction(config: ClickerConfig, x: Float, y: Float) {
+        val gesture: GestureDescription
+        val swipeAngleRad: Float?
+
+        if (config.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
+            val density = resources.displayMetrics.density
+            val (screenW, screenH) = overlayController?.getCurrentScreenSize()
+                ?: Pair(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+            val segment = ClickerGeometry.generateRandomSwipe(
+                anchorX = x,
+                anchorY = y,
+                screenW = screenW,
+                screenH = screenH,
+                distancePercent = config.swipeDistancePercent,
+                edgeMarginPx = 36f * density,
+                verticalMarginPx = 56f * density,
+                startJitterPx = 14f * density
+            )
+            val path = Path().apply {
+                moveTo(segment.startX, segment.startY)
+                lineTo(segment.endX, segment.endY)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, config.swipeDurationMs)
+            gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+            swipeAngleRad = segment.angleRad
+        } else {
+            val path = Path().apply {
+                moveTo(x, y)
+            }
+            val tapDurationMs = ClickerSettings.effectiveTapDurationMs(config.intervalMs)
+            val stroke = GestureDescription.StrokeDescription(path, 0L, tapDurationMs)
+            gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+            swipeAngleRad = null
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, TAP_DURATION_MS)
-        val gesture = GestureDescription.Builder()
-            .addStroke(stroke)
-            .build()
 
         dispatchGesture(
             gesture,
@@ -154,7 +205,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
                     super.onCompleted(gestureDescription)
                     if (isClicking) {
                         clickCount += 1
-                        overlayController?.updateClickCount(clickCount)
+                        overlayController?.updateActionFeedback(clickCount, swipeAngleRad)
                         notifyStateChanged()
                     }
                 }
@@ -200,11 +251,12 @@ class AutoClickerAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        const val CLICK_INTERVAL_MS = 1000L
-        const val TAP_DURATION_MS = 50L
-
         @Volatile
         var instance: AutoClickerAccessibilityService? = null
+            private set
+
+        @Volatile
+        var currentConfig: ClickerConfig = ClickerConfig()
             private set
 
         @Volatile

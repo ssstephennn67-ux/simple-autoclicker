@@ -156,4 +156,79 @@ class ClickerGeometryTest {
         assertTrue(result.y in 0..(screenH - fabH))
         assertFalse(ClickerGeometry.overlaps(result.x, result.y, fabW, fabH, tapX, tapY, margin))
     }
+
+    @Test
+    fun generateRandomSwipe_centerAnchor_staysSafeAndCoversAllQuadrants() {
+        val screenW = 1080
+        val screenH = 2400
+        val edgeMargin = 108f
+        val vertMargin = 168f
+        val minX = edgeMargin
+        val maxX = screenW - edgeMargin
+        val minY = vertMargin
+        val maxY = screenH - vertMargin
+        val rng = kotlin.random.Random(42)
+        val quadrants = mutableSetOf<Int>()
+
+        repeat(100) {
+            val seg = ClickerGeometry.generateRandomSwipe(
+                anchorX = 540f,
+                anchorY = 1200f,
+                screenW = screenW,
+                screenH = screenH,
+                distancePercent = 30,
+                edgeMarginPx = edgeMargin,
+                verticalMarginPx = vertMargin,
+                startJitterPx = 42f,
+                random = rng
+            )
+            assertTrue(seg.startX in minX..maxX)
+            assertTrue(seg.startY in minY..maxY)
+            assertTrue(seg.endX in minX..maxX)
+            assertTrue(seg.endY in minY..maxY)
+            val dx = seg.endX - seg.startX
+            val dy = seg.endY - seg.startY
+            val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble())
+            assertTrue("Expected meaningful swipe distance, got $dist", dist >= 180.0)
+            val q = (if (dx >= 0f) 0 else 1) + (if (dy >= 0f) 0 else 2)
+            quadrants.add(q)
+        }
+
+        assertEquals(setOf(0, 1, 2, 3), quadrants)
+    }
+
+    @Test
+    fun generateRandomSwipe_extremeCorners_clampsAndPullsInward() {
+        val screenW = 1080
+        val screenH = 2400
+        val edgeMargin = 108f
+        val vertMargin = 168f
+        val rng = kotlin.random.Random(1234)
+
+        val corners = listOf(0f to 0f, 1080f to 2400f)
+        for ((ax, ay) in corners) {
+            repeat(25) {
+                val seg = ClickerGeometry.generateRandomSwipe(
+                    anchorX = ax,
+                    anchorY = ay,
+                    screenW = screenW,
+                    screenH = screenH,
+                    distancePercent = 35,
+                    edgeMarginPx = edgeMargin,
+                    verticalMarginPx = vertMargin,
+                    startJitterPx = 42f,
+                    random = rng
+                )
+                assertTrue(seg.startX in edgeMargin..(screenW - edgeMargin))
+                assertTrue(seg.startY in vertMargin..(screenH - vertMargin))
+                assertTrue(seg.endX in edgeMargin..(screenW - edgeMargin))
+                assertTrue(seg.endY in vertMargin..(screenH - vertMargin))
+                val dist = kotlin.math.hypot(
+                    (seg.endX - seg.startX).toDouble(),
+                    (seg.endY - seg.startY).toDouble()
+                )
+                assertTrue("Corner swipe too short: $dist", dist >= 200.0)
+            }
+        }
+    }
 }

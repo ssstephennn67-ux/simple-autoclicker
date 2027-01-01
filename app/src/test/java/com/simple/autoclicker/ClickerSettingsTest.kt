@@ -1,0 +1,87 @@
+package com.simple.autoclicker
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ClickerSettingsTest {
+
+    @Test
+    fun normalizeConfig_clampsAndSnapsToSliderSteps() {
+        val low = ClickerSettings.normalizeConfig(
+            ClickerConfig(
+                actionType = ActionType.TAP,
+                intervalMs = 15L,
+                swipeDurationMs = 50L,
+                swipeDistancePercent = 3
+            )
+        )
+        assertEquals(100L, low.intervalMs)
+        assertEquals(120L, low.swipeDurationMs)
+        assertEquals(15, low.swipeDistancePercent)
+
+        val mid = ClickerSettings.normalizeConfig(
+            ClickerConfig(
+                actionType = ActionType.MONSTER_STRIKE_SWIPE,
+                intervalMs = 1249L,
+                swipeDurationMs = 271L,
+                swipeDistancePercent = 32
+            )
+        )
+        assertEquals(1200L, mid.intervalMs)
+        assertEquals(280L, mid.swipeDurationMs)
+        assertEquals(30, mid.swipeDistancePercent)
+
+        val high = ClickerSettings.normalizeConfig(
+            ClickerConfig(
+                actionType = ActionType.MONSTER_STRIKE_SWIPE,
+                intervalMs = 99999L,
+                swipeDurationMs = 2000L,
+                swipeDistancePercent = 99
+            )
+        )
+        assertEquals(10000L, high.intervalMs)
+        assertEquals(600L, high.swipeDurationMs)
+        assertEquals(50, high.swipeDistancePercent)
+    }
+
+    @Test
+    fun formatIntervalLabel_formatsMsAndSeconds() {
+        assertEquals("200ms", ClickerSettings.formatIntervalLabel(200L))
+        assertEquals("500ms", ClickerSettings.formatIntervalLabel(500L))
+        assertEquals("1s", ClickerSettings.formatIntervalLabel(1000L))
+        assertEquals("1.5s", ClickerSettings.formatIntervalLabel(1500L))
+        assertEquals("3s", ClickerSettings.formatIntervalLabel(3000L))
+    }
+
+    @Test
+    fun effectiveLoopDelayMs_padsSwipeModeToPreventOverlap() {
+        val fastTap = ClickerConfig(
+            actionType = ActionType.TAP,
+            intervalMs = 200L,
+            swipeDurationMs = 260L
+        )
+        assertEquals(200L, ClickerSettings.effectiveLoopDelayMs(fastTap))
+
+        val fastSwipe = ClickerConfig(
+            actionType = ActionType.MONSTER_STRIKE_SWIPE,
+            intervalMs = 200L,
+            swipeDurationMs = 260L
+        )
+        assertEquals(410L, ClickerSettings.effectiveLoopDelayMs(fastSwipe))
+
+        val slowSwipe = ClickerConfig(
+            actionType = ActionType.MONSTER_STRIKE_SWIPE,
+            intervalMs = 1500L,
+            swipeDurationMs = 260L
+        )
+        assertEquals(1500L, ClickerSettings.effectiveLoopDelayMs(slowSwipe))
+    }
+
+    @Test
+    fun effectiveTapDurationMs_scalesDownSafelyForFastIntervals() {
+        assertEquals(50L, ClickerSettings.effectiveTapDurationMs(1000L))
+        assertEquals(50L, ClickerSettings.effectiveTapDurationMs(100L))
+        assertEquals(25L, ClickerSettings.effectiveTapDurationMs(50L))
+        assertEquals(20L, ClickerSettings.effectiveTapDurationMs(10L))
+    }
+}

@@ -1,10 +1,12 @@
 package com.simple.autoclicker
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,7 +17,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.slider.Slider
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 class MainActivity : AppCompatActivity() {
 
@@ -26,12 +34,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAndroid13Hint: TextView
     private lateinit var btnToggleOverlay: MaterialButton
     private lateinit var btnStopClicking: MaterialButton
+
+    private lateinit var toggleActionType: MaterialButtonToggleGroup
+    private lateinit var tvIntervalValue: TextView
+    private lateinit var sliderInterval: Slider
+    private lateinit var layoutSwipeSettings: LinearLayout
+    private lateinit var tvSwipeDistanceValue: TextView
+    private lateinit var sliderSwipeDistance: Slider
+    private lateinit var tvSwipeDurationValue: TextView
+    private lateinit var sliderSwipeDuration: Slider
+
     private lateinit var cardTestArea: MaterialCardView
     private lateinit var tvTestCount: TextView
+    private lateinit var tvTestSwipeDetail: TextView
     private lateinit var btnResetTestCount: MaterialButton
 
-    private var testTapCount = 0
+    private var currentConfig = ClickerConfig()
+    private var isUpdatingSettingsUi = false
 
+    private var testTapCount = 0
+    private var testSwipeCount = 0
+    private var lastSwipeDistancePx = 0
+    private var lastSwipeAngleDeg = 0
+
+    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -64,8 +90,19 @@ class MainActivity : AppCompatActivity() {
         tvAndroid13Hint = findViewById(R.id.tvAndroid13Hint)
         btnToggleOverlay = findViewById(R.id.btnToggleOverlay)
         btnStopClicking = findViewById(R.id.btnStopClicking)
+
+        toggleActionType = findViewById(R.id.toggleActionType)
+        tvIntervalValue = findViewById(R.id.tvIntervalValue)
+        sliderInterval = findViewById(R.id.sliderInterval)
+        layoutSwipeSettings = findViewById(R.id.layoutSwipeSettings)
+        tvSwipeDistanceValue = findViewById(R.id.tvSwipeDistanceValue)
+        sliderSwipeDistance = findViewById(R.id.sliderSwipeDistance)
+        tvSwipeDurationValue = findViewById(R.id.tvSwipeDurationValue)
+        sliderSwipeDuration = findViewById(R.id.sliderSwipeDuration)
+
         cardTestArea = findViewById(R.id.cardTestArea)
         tvTestCount = findViewById(R.id.tvTestCount)
+        tvTestSwipeDetail = findViewById(R.id.tvTestSwipeDetail)
         btnResetTestCount = findViewById(R.id.btnResetTestCount)
 
         btnOpenAccessibility.setOnClickListener {
@@ -99,23 +136,123 @@ class MainActivity : AppCompatActivity() {
             updateUi()
         }
 
+        toggleActionType.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked || isUpdatingSettingsUi) return@addOnButtonCheckedListener
+            val nextType = if (checkedId == R.id.btnModeSwipe) {
+                ActionType.MONSTER_STRIKE_SWIPE
+            } else {
+                ActionType.TAP
+            }
+            applyConfigChange(currentConfig.copy(actionType = nextType))
+        }
+
+        sliderInterval.addOnChangeListener { _, value, fromUser ->
+            val intervalMs = value.roundToLong()
+            updateIntervalLabel(intervalMs)
+            if (fromUser && !isUpdatingSettingsUi) {
+                applyConfigChange(currentConfig.copy(intervalMs = intervalMs), renderSliders = false)
+            }
+        }
+
+        val presets = listOf(
+            R.id.btnPreset200 to 200L,
+            R.id.btnPreset500 to 500L,
+            R.id.btnPreset1000 to 1000L,
+            R.id.btnPreset2000 to 2000L,
+            R.id.btnPreset3000 to 3000L
+        )
+        for ((buttonId, intervalMs) in presets) {
+            findViewById<MaterialButton>(buttonId).setOnClickListener {
+                applyConfigChange(currentConfig.copy(intervalMs = intervalMs))
+            }
+        }
+
+        sliderSwipeDistance.addOnChangeListener { _, value, fromUser ->
+            val distance = value.roundToInt()
+            tvSwipeDistanceValue.text = getString(R.string.label_swipe_distance_value, distance)
+            if (fromUser && !isUpdatingSettingsUi) {
+                applyConfigChange(currentConfig.copy(swipeDistancePercent = distance), renderSliders = false)
+            }
+        }
+
+        sliderSwipeDuration.addOnChangeListener { _, value, fromUser ->
+            val durationMs = value.roundToLong()
+            tvSwipeDurationValue.text = getString(R.string.label_swipe_duration_value, durationMs.toInt())
+            if (fromUser && !isUpdatingSettingsUi) {
+                applyConfigChange(currentConfig.copy(swipeDurationMs = durationMs), renderSliders = false)
+            }
+        }
+
+        val swipeThresholdPx = 30f * resources.displayMetrics.density
+        var downX = 0f
+        var downY = 0f
+
         cardTestArea.setOnClickListener {
             testTapCount += 1
             updateTestCountText()
         }
 
+        cardTestArea.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    val distance = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    if (distance >= swipeThresholdPx) {
+                        testSwipeCount += 1
+                        lastSwipeDistancePx = distance.roundToInt()
+                        val deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
+                        lastSwipeAngleDeg = (((deg + 360.0) % 360.0).roundToInt()) % 360
+                        updateTestCountText()
+                    } else {
+                        v.performClick()
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+
+                else -> false
+            }
+        }
+
         btnResetTestCount.setOnClickListener {
             testTapCount = 0
+            testSwipeCount = 0
+            lastSwipeDistancePx = 0
+            lastSwipeAngleDeg = 0
             updateTestCountText()
         }
 
+        syncConfigFromSource()
+        renderSettingsUi()
         updateTestCountText()
     }
 
     override fun onResume() {
         super.onResume()
+        syncConfigFromSource()
+        renderSettingsUi()
         AutoClickerAccessibilityService.stateListener = {
             if (!isFinishing && !isDestroyed) {
+                if (AutoClickerAccessibilityService.instance != null) {
+                    val serviceConfig = AutoClickerAccessibilityService.currentConfig
+                    if (serviceConfig != currentConfig) {
+                        currentConfig = serviceConfig
+                        renderSettingsUi()
+                    }
+                }
                 updateUi()
             }
         }
@@ -125,6 +262,75 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         AutoClickerAccessibilityService.stateListener = null
         super.onPause()
+    }
+
+    private fun syncConfigFromSource() {
+        currentConfig = if (AutoClickerAccessibilityService.instance != null) {
+            ClickerSettings.normalizeConfig(AutoClickerAccessibilityService.currentConfig)
+        } else {
+            ClickerSettings.load(this)
+        }
+    }
+
+    private fun applyConfigChange(newConfig: ClickerConfig, renderSliders: Boolean = true) {
+        val normalized = ClickerSettings.normalizeConfig(newConfig)
+        currentConfig = normalized
+        ClickerSettings.save(this, normalized)
+        AutoClickerAccessibilityService.instance?.updateConfig(normalized)
+        if (renderSliders) {
+            renderSettingsUi()
+        } else {
+            layoutSwipeSettings.visibility = if (normalized.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+            updateUi()
+        }
+    }
+
+    private fun renderSettingsUi() {
+        val normalized = ClickerSettings.normalizeConfig(currentConfig)
+        currentConfig = normalized
+        isUpdatingSettingsUi = true
+        try {
+            val targetBtnId = if (normalized.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
+                R.id.btnModeSwipe
+            } else {
+                R.id.btnModeTap
+            }
+            if (toggleActionType.checkedButtonId != targetBtnId) {
+                toggleActionType.check(targetBtnId)
+            }
+            sliderInterval.value = normalized.intervalMs.toFloat()
+            updateIntervalLabel(normalized.intervalMs)
+
+            sliderSwipeDistance.value = normalized.swipeDistancePercent.toFloat()
+            tvSwipeDistanceValue.text = getString(
+                R.string.label_swipe_distance_value,
+                normalized.swipeDistancePercent
+            )
+
+            sliderSwipeDuration.value = normalized.swipeDurationMs.toFloat()
+            tvSwipeDurationValue.text = getString(
+                R.string.label_swipe_duration_value,
+                normalized.swipeDurationMs.toInt()
+            )
+
+            layoutSwipeSettings.visibility = if (normalized.actionType == ActionType.MONSTER_STRIKE_SWIPE) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        } finally {
+            isUpdatingSettingsUi = false
+        }
+        updateUi()
+    }
+
+    private fun updateIntervalLabel(intervalMs: Long) {
+        val label = ClickerSettings.formatIntervalLabel(intervalMs)
+        tvIntervalValue.text = getString(R.string.label_interval_value, label, intervalMs.toInt())
     }
 
     private fun updateUi() {
@@ -154,6 +360,8 @@ class MainActivity : AppCompatActivity() {
             val visible = AutoClickerAccessibilityService.isOverlayVisible
             val mode = AutoClickerAccessibilityService.currentMode
             val count = AutoClickerAccessibilityService.clickCount
+            val isSwipe = currentConfig.actionType == ActionType.MONSTER_STRIKE_SWIPE
+            val intervalLabel = ClickerSettings.formatIntervalLabel(currentConfig.intervalMs)
 
             btnToggleOverlay.visibility = View.VISIBLE
             btnToggleOverlay.setText(if (visible) R.string.btn_hide_fab else R.string.btn_show_fab)
@@ -164,17 +372,29 @@ class MainActivity : AppCompatActivity() {
             } else {
                 when (mode) {
                     ClickerMode.IDLE -> {
-                        tvClickerMode.setText(R.string.status_mode_idle)
+                        tvClickerMode.setText(
+                            if (isSwipe) R.string.status_mode_idle_swipe else R.string.status_mode_idle_tap
+                        )
                         btnStopClicking.visibility = View.GONE
                     }
 
                     ClickerMode.POSITIONING -> {
-                        tvClickerMode.setText(R.string.status_mode_positioning)
+                        tvClickerMode.setText(
+                            if (isSwipe) {
+                                R.string.status_mode_positioning_swipe
+                            } else {
+                                R.string.status_mode_positioning_tap
+                            }
+                        )
                         btnStopClicking.visibility = View.GONE
                     }
 
                     ClickerMode.RUNNING -> {
-                        tvClickerMode.text = getString(R.string.status_mode_running, count)
+                        tvClickerMode.text = if (isSwipe) {
+                            getString(R.string.status_mode_running_swipe, intervalLabel, count)
+                        } else {
+                            getString(R.string.status_mode_running_tap, intervalLabel, count)
+                        }
                         btnStopClicking.visibility = View.VISIBLE
                     }
                 }
@@ -187,7 +407,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTestCountText() {
-        tvTestCount.text = getString(R.string.test_area_count, testTapCount)
+        tvTestCount.text = getString(R.string.test_area_counts, testTapCount, testSwipeCount)
+        tvTestSwipeDetail.text = if (testSwipeCount > 0) {
+            getString(R.string.test_area_swipe_detail, lastSwipeDistancePx, lastSwipeAngleDeg)
+        } else {
+            getString(R.string.test_area_swipe_empty)
+        }
     }
 
     private fun openSettingsIntent(intent: Intent) {

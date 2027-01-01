@@ -15,5 +15,7 @@
     <color name="status_ok_text">#1B5E20</color>
     <color name="status_warn_bg">#FFEBEE</color>
     <color name="status_warn_text">#B71C1C</color>
+    <color name="swipe_orange">#FB8C00</color>
+    <color name="swipe_teal">#00897B</color>
     <color name="ic_launcher_background">#1E88E5</color>
 </resources>
